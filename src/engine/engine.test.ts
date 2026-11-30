@@ -346,4 +346,69 @@ describe('ChessForge Variant Engine', () => {
     expect(afterRace.status).toBe('victory');
     expect(afterRace.winner).toBe('white');
   });
+
+  it('supports custom En Passant criteria and noMirrorMovement option', () => {
+    // 1. noMirrorMovement: Black piece with hop (-1, 0) moves North instead of flipping South
+    const customReg: PieceRegistry = {
+      ...registry,
+      north_walker: {
+        id: 'north_walker',
+        name: 'North Walker',
+        shortCode: 'NW',
+        icon: 'spear',
+        description: 'Always moves North regardless of team color.',
+        hops: [{ dr: -1, dc: 0, mode: 'both' }],
+        slides: {},
+        rules: { noMirrorMovement: true },
+      },
+    };
+    const b1 = emptyBoard(5, 5);
+    b1.initialPieces[4][0] = makePiece('king', 'white');
+    b1.initialPieces[0][4] = makePiece('king', 'black');
+    b1.initialPieces[2][2] = makePiece('north_walker', 'black');
+    const s1 = createInitialGameState(b1, customReg);
+    const blackMoves = generateLegalMoves(s1.tiles, s1.grid, 'black', customReg, getBoardRules(b1));
+    // Must move North to (1,2), NOT South to (3,2)
+    expect(blackMoves.some((m) => m.from.r === 2 && m.from.c === 2 && m.to.r === 1 && m.to.c === 2)).toBe(true);
+    expect(blackMoves.some((m) => m.from.r === 2 && m.from.c === 2 && m.to.r === 3 && m.to.c === 2)).toBe(false);
+
+    // 2. Custom En Passant Criteria: allow capturing ANY enemy piece that moved 2+ squares
+    const b2 = emptyBoard(6, 6);
+    b2.rules = {
+      enPassantEnabled: true,
+      enPassantCriteria: {
+        targetFilter: 'any_piece',
+        minTriggerSteps: 2,
+        triggerMode: 'passed_through',
+        firstMoveOnly: false,
+      },
+    };
+    b2.initialPieces[5][0] = makePiece('king', 'white');
+    b2.initialPieces[0][5] = makePiece('king', 'black');
+    b2.initialPieces[3][3] = makePiece('pawn', 'white');
+    b2.initialPieces[1][2] = makePiece('rook', 'black');
+
+    let s2 = createInitialGameState(b2, registry);
+    // White makes a king move
+    const wm = generateLegalMoves(s2.tiles, s2.grid, 'white', registry, getBoardRules(b2)).find(
+      (m) => m.from.r === 5 && m.from.c === 0
+    )!;
+    s2 = makeGameMove(s2, wm, registry);
+    // Black rook slides 2 squares from (1,2) -> (3,2), passing through (2,2)
+    const rookSlide = generateLegalMoves(s2.tiles, s2.grid, 'black', registry, getBoardRules(b2)).find(
+      (m) => m.from.r === 1 && m.from.c === 2 && m.to.r === 3 && m.to.c === 2
+    )!;
+    s2 = makeGameMove(s2, rookSlide, registry);
+    // White pawn at (3,3) can now capture the Black rook En Passant onto (2,2)!
+    const epCap = generateLegalMoves(
+      s2.tiles,
+      s2.grid,
+      'white',
+      registry,
+      getBoardRules(b2),
+      s2.enPassantTarget
+    ).find((m) => m.enPassantCaptureCoord !== undefined && m.captured?.pieceId === 'rook');
+    expect(epCap).toBeDefined();
+    expect(epCap?.to).toEqual({ r: 2, c: 2 });
+  });
 });

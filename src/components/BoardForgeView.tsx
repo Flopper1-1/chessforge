@@ -18,6 +18,9 @@ import {
   Color,
   COLOR_LABELS,
   DEFAULT_BOARD_RULES,
+  DEFAULT_EN_PASSANT_CRITERIA,
+  EnPassantTargetFilter,
+  EnPassantTriggerMode,
   PieceDefinition,
   PiecePalette,
   PlacedPiece,
@@ -469,6 +472,7 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                     [
                       ['castlingEnabled', 'Enable Castling'],
                       ['enPassantEnabled', 'Enable En Passant'],
+                      ['noMirrorPieceMovements', 'Do Not Mirror Piece Movements'],
                       ['mandatoryCapture', 'Forced Captures (Must Capture)'],
                       ['promoteOnCapture', 'Promote on Capture'],
                       ['friendlyFire', 'Friendly Fire (Capture Own Pieces)'],
@@ -483,7 +487,7 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                     >
                       <input
                         type="checkbox"
-                        checked={activeRules[key]}
+                        checked={Boolean(activeRules[key])}
                         onChange={(e) => updateRules({ [key]: e.target.checked })}
                         className="accent-amber-500"
                       />
@@ -491,6 +495,79 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                     </label>
                   ))}
                 </div>
+
+                {activeRules.enPassantEnabled && (() => {
+                  const epc = {
+                    ...DEFAULT_EN_PASSANT_CRITERIA,
+                    ...(activeRules.enPassantCriteria ?? {}),
+                  };
+                  return (
+                    <div className="p-2.5 rounded-xl bg-[#14100c] border border-purple-400/35 space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                        Board En Passant Criteria
+                      </div>
+                      <select
+                        value={epc.targetFilter}
+                        onChange={(e) =>
+                          updateRules({
+                            enPassantCriteria: {
+                              ...epc,
+                              targetFilter: e.target.value as EnPassantTargetFilter,
+                            },
+                          })
+                        }
+                        className="w-full rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                      >
+                        <option value="double_steppers">Targets: Double-Steppers</option>
+                        <option value="pawns_only">Targets: Pawns Only</option>
+                        <option value="any_piece">Targets: Any Enemy Piece</option>
+                      </select>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={epc.minTriggerSteps}
+                          onChange={(e) =>
+                            updateRules({
+                              enPassantCriteria: { ...epc, minTriggerSteps: Number(e.target.value) },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-purple-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value={1}>Min: 1+ sq</option>
+                          <option value={2}>Min: 2+ sq</option>
+                          <option value={3}>Min: 3+ sq</option>
+                        </select>
+                        <select
+                          value={epc.triggerMode}
+                          onChange={(e) =>
+                            updateRules({
+                              enPassantCriteria: {
+                                ...epc,
+                                triggerMode: e.target.value as EnPassantTriggerMode,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-purple-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="passed_through">Passed Over</option>
+                          <option value="landed_adjacent">Landed Adj.</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={epc.firstMoveOnly}
+                          onChange={(e) =>
+                            updateRules({
+                              enPassantCriteria: { ...epc, firstMoveOnly: e.target.checked },
+                            })
+                          }
+                          className="accent-purple-400"
+                        />
+                        First move only
+                      </label>
+                    </div>
+                  );
+                })()}
 
                 <div className="space-y-1.5">
                   <span className="text-[11px] uppercase text-stone-400">

@@ -6,8 +6,10 @@ import {
   COLOR_LABELS,
   Coord,
   DEFAULT_BOARD_RULES,
+  DEFAULT_EN_PASSANT_CRITERIA,
   Direction8,
   DIRECTIONS_8,
+  EnPassantCriteria,
   GameState,
   Move,
   PieceDefinition,
@@ -43,6 +45,51 @@ export function nextActiveColor(
     if (!eliminated.includes(candidate)) return candidate;
   }
   return current;
+}
+
+export function getEffectiveEnPassantCriteria(
+  pieceDef: PieceDefinition,
+  rules: BoardRuleSettings
+): EnPassantCriteria {
+  return {
+    ...DEFAULT_EN_PASSANT_CRITERIA,
+    ...(rules.enPassantCriteria ?? {}),
+    ...(pieceDef.rules.enPassantCriteria ?? {}),
+  };
+}
+
+function matchesEnPassantCriteria(
+  epTarget: NonNullable<GameState['enPassantTarget']>,
+  epPawn: PlacedPiece,
+  epPawnDef: PieceDefinition,
+  criteria: EnPassantCriteria
+): boolean {
+  if (criteria.firstMoveOnly && epTarget.wasFirstMove === false) return false;
+  const steps = epTarget.stepsMoved ?? (epTarget.wasDoubleStep ? 2 : 1);
+  if (steps < criteria.minTriggerSteps) return false;
+
+  if (criteria.targetFilter === 'pawns_only') {
+    if (epPawn.pieceId !== 'pawn') return false;
+  } else if (criteria.targetFilter === 'double_steppers') {
+    if (!epPawnDef.rules.pawnDoubleStep && !epPawnDef.rules.enPassant && !epTarget.wasDoubleStep) {
+      return false;
+    }
+  } else if (criteria.targetFilter === 'custom_pieces') {
+    const allowed = criteria.customTargetPieceIds ?? [];
+    if (allowed.length > 0 && !allowed.includes(epPawn.pieceId)) return false;
+  }
+  return true;
+}
+
+function effectiveOrientationColor(
+  color: Color,
+  pieceDef: PieceDefinition,
+  rules: BoardRuleSettings
+): Color {
+  if (pieceDef.rules.noMirrorMovement || rules.noMirrorPieceMovements) {
+    return 'white';
+  }
+  return color;
 }
 
 export function getBoardRules(boardDef: BoardDefinition): BoardRuleSettings {
@@ -279,12 +326,14 @@ function isAttackingSquare(
   def: PieceDefinition,
   color: Color,
   from: Coord,
-  to: Coord
+  to: Coord,
+  rules: BoardRuleSettings = DEFAULT_BOARD_RULES
 ): boolean {
   const dr = to.r - from.r;
   const dc = to.c - from.c;
+  const orient = effectiveOrientationColor(color, def, rules);
   for (const h of def.hops) {
-    const rot = rotateOffsetForColor(h.dr, h.dc, color);
+    const rot = rotateOffsetForColor(h.dr, h.dc, orient);
     if (rot.dr === dr && rot.dc === dc) {
       return h.mode === 'both' || h.mode === 'capture' || h.mode === 'ranged';
     }
@@ -314,7 +363,7 @@ export function isSquareAttackedByEnemies(
         if (m.to.r === target.r && m.to.c === target.c && !m.castling && !m.isSwap) {
           const def = registry[p.pieceId];
           if (!def) continue;
-          if (m.captured || isAttackingSquare(def, p.color, { r, c }, target)) {
+          if (m.captured || isAttackingSquare(def, p.color, { r, c }, target, rules)) {
             return true;
           }
         }
@@ -494,9 +543,12 @@ export function generatePseudoMovesForSquare(
     return 'enemy';
   };
 
-  // 1. Hops (7x7 relative offsets, rotated per player color)
+  // 1. Hops (7x7 relative offsets, rotated unless noMirrorMovement is enabled)
+  const orientColor = effectiveOrientationColor(piece.color, def, rules);
+  const epCriteria = getEffectiveEnPassantCriteria(def, rules);
+
   for (const hop of def.hops) {
-    const rot = rotateOffsetForColor(hop.dr, hop.dc, piece.color);
+    const rot = rotateOffsetForColor(hop.dr, hop.dc, orientColor);
     const tr = r + rot.dr;
     const tc = c + rot.dc;
     if (hop.mode === 'first_move') {
@@ -508,8 +560,6 @@ export function generatePseudoMovesForSquare(
         rules.enPassantEnabled &&
         enPassantTarget &&
         enPassantTarget.pawnColor !== piece.color &&
-        enPassantTarget.targetSquare.r === tr &&
-        enPassantTarget.targetSquare.c === tc &&
         tr >= 0 &&
         tr < rows &&
         tc >= 0 &&
@@ -520,7 +570,19 @@ export function generatePseudoMovesForSquare(
         const epPawn = grid[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
         const epTile = tiles[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
         const targetDef = epPawn ? registry[epPawn.pieceId] : undefined;
-        if (epPawn && epTile && targetDef && canCaptureTarget(def, epPawn, targetDef, epTile)) {
+        const squareMatches =
+          epCriteria.triggerMode === 'passed_through'
+            ? enPassantTarget.targetSquare.r === tr && enPassantTarget.targetSquare.c === tc
+            : Math.abs(enPassantTarget.pawnSquare.r - r) <= 1 && Math.abs(enPassantTarget.pawnSquare.c - c) <= 1;
+
+        if (
+          squareMatches &&
+          epPawn &&
+          epTile &&
+          targetDef &&
+          matchesEnPassantCriteria(enPassantTarget, epPawn, targetDef, epCriteria) &&
+          canCaptureTarget(def, epPawn, targetDef, epTile)
+        ) {
           pushMoveWithPromotions(
             {
               from: { r, c },
@@ -568,9 +630,9 @@ export function generatePseudoMovesForSquare(
     }
   }
 
-  // 2. Pawn-like first double step (rotated for all 4 player orientations)
+  // 2. Pawn-like first double step (rotated unless noMirrorMovement is enabled)
   if (def.rules.pawnDoubleStep && !piece.hasMoved) {
-    const fwd = rotateOffsetForColor(-1, 0, piece.color);
+    const fwd = rotateOffsetForColor(-1, 0, orientColor);
     const s1r = r + fwd.dr;
     const s1c = c + fwd.dc;
     const s2r = r + fwd.dr * 2;
@@ -587,7 +649,7 @@ export function generatePseudoMovesForSquare(
     }
   }
 
-  // 3. Standard En Passant capture (works for all 4 player orientations)
+  // 3. Standard En Passant capture (respects En Passant Criteria)
   if (
     rules.enPassantEnabled &&
     (def.rules.enPassant || def.rules.pawnDoubleStep) &&
@@ -595,36 +657,66 @@ export function generatePseudoMovesForSquare(
     enPassantTarget.pawnColor !== piece.color
   ) {
     const ep = enPassantTarget.targetSquare;
-    const diagLeft = rotateOffsetForColor(-1, -1, piece.color);
-    const diagRight = rotateOffsetForColor(-1, 1, piece.color);
-    const matchesDiag =
-      (r + diagLeft.dr === ep.r && c + diagLeft.dc === ep.c) ||
-      (r + diagRight.dr === ep.r && c + diagRight.dc === ep.c);
+    const diagLeft = rotateOffsetForColor(-1, -1, orientColor);
+    const diagRight = rotateOffsetForColor(-1, 1, orientColor);
+    const epPawn = grid[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
+    const epTile = tiles[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
+    const targetDef = epPawn ? registry[epPawn.pieceId] : undefined;
 
-    if (matchesDiag && !isImpassableTile(tiles[ep.r][ep.c]) && !grid[ep.r][ep.c]) {
-      const epPawn = grid[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
-      const epTile = tiles[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
-      const targetDef = epPawn ? registry[epPawn.pieceId] : undefined;
-      if (epPawn && epTile && targetDef && canCaptureTarget(def, epPawn, targetDef, epTile)) {
-        pushMoveWithPromotions(
-          {
-            from: { r, c },
-            to: { r: ep.r, c: ep.c },
-            enPassantCaptureCoord: enPassantTarget.pawnSquare,
-            captured: epPawn,
-          },
-          true,
-          false
-        );
+    if (
+      epPawn &&
+      epTile &&
+      targetDef &&
+      matchesEnPassantCriteria(enPassantTarget, epPawn, targetDef, epCriteria) &&
+      canCaptureTarget(def, epPawn, targetDef, epTile)
+    ) {
+      const candidates: Coord[] =
+        epCriteria.triggerMode === 'passed_through'
+          ? [ep]
+          : [
+              { r: r + diagLeft.dr, c: c + diagLeft.dc },
+              { r: r + diagRight.dr, c: c + diagRight.dc },
+            ];
+
+      for (const dest of candidates) {
+        const matchesDiag =
+          (r + diagLeft.dr === dest.r && c + diagLeft.dc === dest.c) ||
+          (r + diagRight.dr === dest.r && c + diagRight.dc === dest.c);
+        const adjacentOk =
+          epCriteria.triggerMode === 'passed_through' ||
+          (Math.abs(enPassantTarget.pawnSquare.r - r) <= 1 &&
+            Math.abs(enPassantTarget.pawnSquare.c - c) <= 1);
+        if (
+          matchesDiag &&
+          adjacentOk &&
+          dest.r >= 0 &&
+          dest.r < rows &&
+          dest.c >= 0 &&
+          dest.c < cols &&
+          !isImpassableTile(tiles[dest.r][dest.c]) &&
+          !grid[dest.r][dest.c] &&
+          !moves.some((m) => m.to.r === dest.r && m.to.c === dest.c && m.enPassantCaptureCoord)
+        ) {
+          pushMoveWithPromotions(
+            {
+              from: { r, c },
+              to: { r: dest.r, c: dest.c },
+              enPassantCaptureCoord: enPassantTarget.pawnSquare,
+              captured: epPawn,
+            },
+            true,
+            false
+          );
+        }
       }
     }
   }
 
-  // 4. Sliding rays (8 directions rotated per player color)
+  // 4. Sliding rays (8 directions rotated unless noMirrorMovement is enabled)
   const slideEntries = Object.entries(def.slides) as [Direction8, number | undefined][];
   for (const [rawDir, maxDist] of slideEntries) {
     if (!maxDist || maxDist <= 0) continue;
-    const actualDir = rotateDirectionForColor(rawDir, piece.color);
+    const actualDir = rotateDirectionForColor(rawDir, orientColor);
     const { dr, dc } = DIRECTIONS_8[actualDir];
     for (let step = 1; step <= maxDist; step++) {
       const tr = r + dr * step;
@@ -1191,13 +1283,23 @@ export function makeGameMove(
   }
 
   let nextEnPassant: GameState['enPassantTarget'] = null;
-  if (move.isDoubleStep && movingPiece && (movingDef?.rules.enPassant || movingDef?.rules.pawnDoubleStep)) {
-    const midR = Math.round((move.from.r + move.to.r) / 2);
-    const midC = Math.round((move.from.c + move.to.c) / 2);
+  if (movingPiece && !move.isRangedCapture && !move.castling && !move.isSwap) {
+    const stepsMoved = Math.max(Math.abs(move.to.r - move.from.r), Math.abs(move.to.c - move.from.c));
+    const stepDr = Math.sign(move.to.r - move.from.r);
+    const stepDc = Math.sign(move.to.c - move.from.c);
+    // For multi-step moves, the skipped square right behind destination is the EP target
+    const targetSquare =
+      stepsMoved >= 2
+        ? { r: move.to.r - stepDr, c: move.to.c - stepDc }
+        : { r: move.from.r, c: move.from.c };
     nextEnPassant = {
-      targetSquare: { r: midR, c: midC },
+      targetSquare,
       pawnSquare: move.portalExit ?? move.to,
       pawnColor: state.turn,
+      movedPieceId: movingPiece.pieceId,
+      stepsMoved,
+      wasFirstMove: !movingPiece.hasMoved,
+      wasDoubleStep: Boolean(move.isDoubleStep),
     };
   }
 

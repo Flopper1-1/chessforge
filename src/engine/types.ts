@@ -77,6 +77,29 @@ export interface CustomPieceAppearance {
   pixels?: string[][];
 }
 
+export type EnPassantTargetFilter = 'double_steppers' | 'pawns_only' | 'any_piece' | 'custom_pieces';
+export type EnPassantTriggerMode = 'passed_through' | 'landed_adjacent';
+
+export interface EnPassantCriteria {
+  /** Which enemy pieces can be captured via En Passant. */
+  targetFilter: EnPassantTargetFilter;
+  /** Specific piece IDs when targetFilter === 'custom_pieces'. */
+  customTargetPieceIds?: string[];
+  /** Minimum squares the enemy piece must have moved to trigger En Passant (1, 2, or 3). */
+  minTriggerSteps: number;
+  /** Whether the enemy must have skipped over the EP square or just landed adjacent. */
+  triggerMode: EnPassantTriggerMode;
+  /** Only trigger on the enemy piece's very first move (classic chess = true). */
+  firstMoveOnly: boolean;
+}
+
+export const DEFAULT_EN_PASSANT_CRITERIA: EnPassantCriteria = {
+  targetFilter: 'double_steppers',
+  minTriggerSteps: 2,
+  triggerMode: 'passed_through',
+  firstMoveOnly: true,
+};
+
 export interface PieceRules {
   royal?: boolean;
   iron?: boolean;
@@ -84,6 +107,10 @@ export interface PieceRules {
   rangedAttack?: boolean;
   pawnDoubleStep?: boolean;
   enPassant?: boolean;
+  /** Custom En Passant criteria configured for this piece. */
+  enPassantCriteria?: Partial<EnPassantCriteria>;
+  /** When true, this piece's hops and slides are NOT rotated/mirrored for Black/Red/Blue. */
+  noMirrorMovement?: boolean;
   castleKing?: boolean;
   castleRook?: boolean;
   explosive?: boolean;
@@ -162,6 +189,9 @@ export type PromotionRuleMode =
 export interface BoardRuleSettings {
   castlingEnabled: boolean;
   enPassantEnabled: boolean;
+  enPassantCriteria?: Partial<EnPassantCriteria>;
+  /** When true, no piece movements are mirrored/rotated for opposing colors. */
+  noMirrorPieceMovements?: boolean;
   drawByRepetition: boolean;
   drawByFiftyMove: boolean;
   drawByInsufficientMaterial: boolean;
@@ -176,6 +206,8 @@ export interface BoardRuleSettings {
 export const DEFAULT_BOARD_RULES: BoardRuleSettings = {
   castlingEnabled: true,
   enPassantEnabled: true,
+  enPassantCriteria: { ...DEFAULT_EN_PASSANT_CRITERIA },
+  noMirrorPieceMovements: false,
   drawByRepetition: true,
   drawByFiftyMove: true,
   drawByInsufficientMaterial: true,
@@ -268,6 +300,10 @@ export interface GameState {
     targetSquare: Coord;
     pawnSquare: Coord;
     pawnColor: Color;
+    movedPieceId?: string;
+    stepsMoved?: number;
+    wasFirstMove?: boolean;
+    wasDoubleStep?: boolean;
   } | null;
   positionCounts: Record<string, number>;
 }

@@ -151,8 +151,10 @@ function buildPieceGraph(
 
       const targets = new Set<number>();
 
+      const orientColor = def.rules.noMirrorMovement ? 'white' : color;
+
       for (const hop of def.hops) {
-        const rot = rotateOffsetForColor(hop.dr, hop.dc, color);
+        const rot = rotateOffsetForColor(hop.dr, hop.dc, orientColor);
         const tr = r + rot.dr;
         const tc = c + rot.dc;
         if (tr >= 0 && tr < rows && tc >= 0 && tc < cols && !isImpassableTile(tiles[tr][tc])) {
@@ -162,7 +164,7 @@ function buildPieceGraph(
 
       for (const [rawDir, maxDist] of Object.entries(def.slides) as [Direction8, number | undefined][]) {
         if (!maxDist || maxDist <= 0) continue;
-        const actual = rotateDirectionForColor(rawDir, color);
+        const actual = rotateDirectionForColor(rawDir, orientColor);
         const { dr, dc } = DIRECTIONS_8[actual];
         for (let step = 1; step <= maxDist; step++) {
           const tr = r + dr * step;

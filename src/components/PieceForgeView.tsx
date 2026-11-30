@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, Eraser, Hammer, Paintbrush, Plus, Save, Sparkles, Trash2 } from 'lucide-react';
+import { Copy, Eraser, Hammer, Paintbrush, Plus, Save, Sliders, Sparkles, Trash2 } from 'lucide-react';
 import {
   CustomPieceAppearance,
+  DEFAULT_EN_PASSANT_CRITERIA,
   Direction8,
+  EnPassantCriteria,
+  EnPassantTargetFilter,
+  EnPassantTriggerMode,
   HopMode,
   HopOffset,
   PieceBaseStyle,
@@ -74,7 +78,30 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
   const [draft, setDraft] = useState<PieceDefinition>(() => createBlankPiece());
   const [hopBrush, setHopBrush] = useState<HopMode | 'erase'>('both');
   const [mirrorHops, setMirrorHops] = useState(true);
+  const [showEpMenu, setShowEpMenu] = useState(false);
   const [appearanceTab, setAppearanceTab] = useState<'preset' | 'layered' | 'pixel'>('preset');
+
+  const epCriteria: EnPassantCriteria = {
+    ...DEFAULT_EN_PASSANT_CRITERIA,
+    ...(draft.rules.enPassantCriteria ?? {}),
+  };
+
+  function updateEpCriteria(patch: Partial<EnPassantCriteria>) {
+    setDraft({
+      ...draft,
+      rules: {
+        ...draft.rules,
+        enPassant: true,
+        enPassantCriteria: { ...epCriteria, ...patch },
+      },
+    });
+  }
+
+  function toggleCustomEpTarget(pieceId: string) {
+    const cur = epCriteria.customTargetPieceIds ?? [];
+    const next = cur.includes(pieceId) ? cur.filter((id) => id !== pieceId) : [...cur, pieceId];
+    updateEpCriteria({ customTargetPieceIds: next });
+  }
   const [pixelColor, setPixelColor] = useState('#f59e0b');
   const [pixelMirror, setPixelMirror] = useState(true);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -341,7 +368,10 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
               <button
                 key={b.mode}
                 type="button"
-                onClick={() => setHopBrush(b.mode)}
+                onClick={() => {
+                  setHopBrush(b.mode);
+                  if (b.mode === 'en_passant') setShowEpMenu(true);
+                }}
                 className={`px-1.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
                   hopBrush === b.mode
                     ? `${b.colorClass} ring-2 ring-amber-300/80`
@@ -791,30 +821,144 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                 ['explosive', 'Explosive Blast', 'Captures destroy adjacent non-Royal pieces in 3×3.'],
                 ['phasing', 'Phasing Slider', 'Sliding rays pass through friendly pieces.'],
                 ['pawnDoubleStep', 'First Double-Step', 'May step 2 squares forward on first move.'],
-                ['enPassant', 'En Passant', 'Can perform and be captured by En Passant.'],
+                ['enPassant', 'En Passant', 'Can perform En Passant captures (click Criteria to configure).'],
+                ['noMirrorMovement', 'Do Not Mirror Movements', 'Keep exact painted directions for all teams without flipping.'],
                 ['canPromote', 'Can Promote', 'Promotes when reaching a Promotion tile (Pawns only by default).'],
               ] as const
             ).map(([key, label, hint]) => (
-              <label
-                key={key}
-                className="flex items-start gap-2 p-1.5 rounded-lg bg-[#19130e] border border-amber-500/15 hover:border-amber-500/35 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={Boolean(draft.rules[key])}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      rules: { ...draft.rules, [key]: e.target.checked },
-                    })
-                  }
-                  className="mt-0.5 accent-amber-500"
-                />
-                <div>
-                  <div className="text-xs font-semibold text-amber-100">{label}</div>
-                  <div className="text-[10px] text-stone-400">{hint}</div>
-                </div>
-              </label>
+              <div key={key} className="space-y-1">
+                <label className="flex items-start gap-2 p-1.5 rounded-lg bg-[#19130e] border border-amber-500/15 hover:border-amber-500/35 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(draft.rules[key])}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setDraft({
+                        ...draft,
+                        rules: { ...draft.rules, [key]: checked },
+                      });
+                      if (key === 'enPassant' && checked) setShowEpMenu(true);
+                    }}
+                    className="mt-0.5 accent-amber-500"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-amber-100">{label}</span>
+                      {key === 'enPassant' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setShowEpMenu((s) => !s);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[10px] font-semibold text-purple-200 hover:bg-purple-500/35 cursor-pointer"
+                        >
+                          <Sliders className="w-2.5 h-2.5" /> {showEpMenu ? 'Hide Criteria' : 'Criteria'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-stone-400">{hint}</div>
+                  </div>
+                </label>
+
+                {/* En Passant Criteria Menu */}
+                {key === 'enPassant' && showEpMenu && (
+                  <div className="ml-3 p-2.5 rounded-xl bg-[#14100c] border border-purple-400/40 space-y-2.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
+                      En Passant Criteria
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="pf-ep-target" className="text-[10px] uppercase text-stone-400">
+                          Target Pieces
+                        </label>
+                        <select
+                          id="pf-ep-target"
+                          value={epCriteria.targetFilter}
+                          onChange={(e) =>
+                            updateEpCriteria({ targetFilter: e.target.value as EnPassantTargetFilter })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="double_steppers">Double-Steppers</option>
+                          <option value="pawns_only">Pawns Only</option>
+                          <option value="any_piece">Any Enemy Piece</option>
+                          <option value="custom_pieces">Specific Pieces...</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pf-ep-steps" className="text-[10px] uppercase text-stone-400">
+                          Min Distance Moved
+                        </label>
+                        <select
+                          id="pf-ep-steps"
+                          value={epCriteria.minTriggerSteps}
+                          onChange={(e) => updateEpCriteria({ minTriggerSteps: Number(e.target.value) })}
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value={1}>1+ square</option>
+                          <option value={2}>2+ squares (Classic)</option>
+                          <option value={3}>3+ squares</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="pf-ep-trigger" className="text-[10px] uppercase text-stone-400">
+                        Trigger Condition
+                      </label>
+                      <select
+                        id="pf-ep-trigger"
+                        value={epCriteria.triggerMode}
+                        onChange={(e) =>
+                          updateEpCriteria({ triggerMode: e.target.value as EnPassantTriggerMode })
+                        }
+                        className="w-full mt-0.5 rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                      >
+                        <option value="passed_through">Passed Through EP Square (Classic)</option>
+                        <option value="landed_adjacent">Landed Adjacent to This Piece</option>
+                      </select>
+                    </div>
+
+                    <label className="flex items-center gap-2 text-[11px] text-stone-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={epCriteria.firstMoveOnly}
+                        onChange={(e) => updateEpCriteria({ firstMoveOnly: e.target.checked })}
+                        className="accent-purple-400"
+                      />
+                      Only on opponent piece&apos;s first move
+                    </label>
+
+                    {epCriteria.targetFilter === 'custom_pieces' && (
+                      <div className="space-y-1">
+                        <span className="text-[10px] uppercase text-stone-400">
+                          Allowed Target Piece Types
+                        </span>
+                        <div className="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto">
+                          {pieces.map((p) => {
+                            const checked = (epCriteria.customTargetPieceIds ?? []).includes(p.id);
+                            return (
+                              <label
+                                key={p.id}
+                                className="flex items-center gap-1.5 text-[10px] text-stone-300 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => toggleCustomEpTarget(p.id)}
+                                  className="accent-purple-400"
+                                />
+                                <span className="truncate">{p.name}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             ))}
           </div>
 
