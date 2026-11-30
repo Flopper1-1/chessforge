@@ -15,10 +15,16 @@ import {
   BoardDefinition,
   BoardRuleSettings,
   BoardTheme,
+  CastlingAxes,
+  CastlingPartnerFilter,
+  CastlingRookPlacement,
   Color,
   COLOR_LABELS,
   DEFAULT_BOARD_RULES,
+  DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
+  EnPassantLandingMode,
+  EnPassantReach,
   EnPassantTargetFilter,
   EnPassantTriggerMode,
   PieceDefinition,
@@ -496,6 +502,118 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                   ))}
                 </div>
 
+                {activeRules.castlingEnabled && (() => {
+                  const cc = {
+                    ...DEFAULT_CASTLING_CRITERIA,
+                    ...(activeRules.castlingCriteria ?? {}),
+                  };
+                  return (
+                    <div className="p-2.5 rounded-xl bg-[#14100c] border border-amber-400/35 space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        Board Castling Movement &amp; Rules
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={cc.kingSteps}
+                          onChange={(e) =>
+                            updateRules({
+                              castlingCriteria: { ...cc, kingSteps: Number(e.target.value) },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-amber-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value={1}>King: 1 sq</option>
+                          <option value={2}>King: 2 sq (Classic)</option>
+                          <option value={3}>King: 3 sq</option>
+                          <option value={4}>King: 4 sq</option>
+                        </select>
+                        <select
+                          value={cc.rookPlacement}
+                          onChange={(e) =>
+                            updateRules({
+                              castlingCriteria: {
+                                ...cc,
+                                rookPlacement: e.target.value as CastlingRookPlacement,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-amber-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="adjacent_inner">Partner: Behind</option>
+                          <option value="swap_positions">Partner: Swap</option>
+                          <option value="adjacent_outer">Partner: Outer</option>
+                        </select>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={cc.partnerFilter}
+                          onChange={(e) =>
+                            updateRules({
+                              castlingCriteria: {
+                                ...cc,
+                                partnerFilter: e.target.value as CastlingPartnerFilter,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-amber-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="castle_rooks">Castling Rooks</option>
+                          <option value="rooks_only">Rooks Only</option>
+                          <option value="any_unmoved">Any Non-Royal</option>
+                        </select>
+                        <select
+                          value={cc.axes}
+                          onChange={(e) =>
+                            updateRules({
+                              castlingCriteria: { ...cc, axes: e.target.value as CastlingAxes },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-amber-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="horizontal">Horizontal</option>
+                          <option value="orthogonal_4">4 Orthogonal</option>
+                          <option value="all_8">All 8 Dirs</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cc.requireUnmoved}
+                            onChange={(e) =>
+                              updateRules({ castlingCriteria: { ...cc, requireUnmoved: e.target.checked } })
+                            }
+                            className="accent-amber-400"
+                          />
+                          Require unmoved
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cc.allowOutOfCheck}
+                            onChange={(e) =>
+                              updateRules({ castlingCriteria: { ...cc, allowOutOfCheck: e.target.checked } })
+                            }
+                            className="accent-amber-400"
+                          />
+                          Allow out of check
+                        </label>
+                        <label className="flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={cc.allowThroughCheck}
+                            onChange={(e) =>
+                              updateRules({ castlingCriteria: { ...cc, allowThroughCheck: e.target.checked } })
+                            }
+                            className="accent-amber-400"
+                          />
+                          Allow through check
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {activeRules.enPassantEnabled && (() => {
                   const epc = {
                     ...DEFAULT_EN_PASSANT_CRITERIA,
@@ -504,7 +622,7 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                   return (
                     <div className="p-2.5 rounded-xl bg-[#14100c] border border-purple-400/35 space-y-2">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                        Board En Passant Criteria
+                        Board En Passant Movement &amp; Criteria
                       </div>
                       <select
                         value={epc.targetFilter}
@@ -522,6 +640,40 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                         <option value="pawns_only">Targets: Pawns Only</option>
                         <option value="any_piece">Targets: Any Enemy Piece</option>
                       </select>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={epc.landingMode ?? 'behind_target'}
+                          onChange={(e) =>
+                            updateRules({
+                              enPassantCriteria: {
+                                ...epc,
+                                landingMode: e.target.value as EnPassantLandingMode,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-purple-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="behind_target">Land Behind</option>
+                          <option value="onto_target">Land On Target</option>
+                          <option value="stay_in_place">Stay (Ranged)</option>
+                        </select>
+                        <select
+                          value={epc.captureReach ?? 'diagonal_forward'}
+                          onChange={(e) =>
+                            updateRules({
+                              enPassantCriteria: {
+                                ...epc,
+                                captureReach: e.target.value as EnPassantReach,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-purple-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="diagonal_forward">Diag Forward</option>
+                          <option value="orthogonal_adjacent">Orthogonal</option>
+                          <option value="any_adjacent_8">All 8 Adj.</option>
+                        </select>
+                      </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         <select
                           value={epc.minTriggerSteps}

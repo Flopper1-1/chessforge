@@ -1,10 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Copy, Eraser, Hammer, Paintbrush, Plus, Save, Sliders, Sparkles, Trash2 } from 'lucide-react';
 import {
+  CastlingAxes,
+  CastlingCriteria,
+  CastlingPartnerFilter,
+  CastlingRookPlacement,
   CustomPieceAppearance,
+  DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
   Direction8,
   EnPassantCriteria,
+  EnPassantLandingMode,
+  EnPassantReach,
   EnPassantTargetFilter,
   EnPassantTriggerMode,
   HopMode,
@@ -79,11 +86,17 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
   const [hopBrush, setHopBrush] = useState<HopMode | 'erase'>('both');
   const [mirrorHops, setMirrorHops] = useState(true);
   const [showEpMenu, setShowEpMenu] = useState(false);
+  const [showCastleMenu, setShowCastleMenu] = useState(false);
   const [appearanceTab, setAppearanceTab] = useState<'preset' | 'layered' | 'pixel'>('preset');
 
   const epCriteria: EnPassantCriteria = {
     ...DEFAULT_EN_PASSANT_CRITERIA,
     ...(draft.rules.enPassantCriteria ?? {}),
+  };
+
+  const castleCriteria: CastlingCriteria = {
+    ...DEFAULT_CASTLING_CRITERIA,
+    ...(draft.rules.castlingCriteria ?? {}),
   };
 
   function updateEpCriteria(patch: Partial<EnPassantCriteria>) {
@@ -97,10 +110,48 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
     });
   }
 
+  function updateCastleCriteria(patch: Partial<CastlingCriteria>) {
+    setDraft({
+      ...draft,
+      rules: {
+        ...draft.rules,
+        castleKing: true,
+        castlingCriteria: { ...castleCriteria, ...patch },
+      },
+    });
+  }
+
   function toggleCustomEpTarget(pieceId: string) {
     const cur = epCriteria.customTargetPieceIds ?? [];
     const next = cur.includes(pieceId) ? cur.filter((id) => id !== pieceId) : [...cur, pieceId];
     updateEpCriteria({ customTargetPieceIds: next });
+  }
+
+  function toggleCustomCastlePartner(pieceId: string) {
+    const cur = castleCriteria.customPartnerPieceIds ?? [];
+    const next = cur.includes(pieceId) ? cur.filter((id) => id !== pieceId) : [...cur, pieceId];
+    updateCastleCriteria({ customPartnerPieceIds: next });
+  }
+
+  /** Automatically shades a drawn pixel silhouette with dark outline, accent core, and bright highlights! */
+  function autoShadePixels() {
+    const cur = ensurePixel();
+    const grid = (cur.pixels ?? createEmptyPixels()).map((row) => [...row]);
+    const shaded = grid.map((row, r) =>
+      row.map((hex, c) => {
+        if (!hex) return '';
+        const hasEmptyNeighbor =
+          r === 0 || r === 8 || c === 0 || c === 8 ||
+          !grid[r - 1]?.[c] || !grid[r + 1]?.[c] || !grid[r]?.[c - 1] || !grid[r]?.[c + 1];
+        if (hasEmptyNeighbor) return '#1e293b'; // dark crisp outline
+        if (r <= 3) return '#f8fafc'; // top highlight
+        return '#f59e0b'; // warm midtone accent
+      })
+    );
+    setDraft({
+      ...draft,
+      customAppearance: { ...cur, pixels: shaded, autoColor: true },
+    });
   }
   const [pixelColor, setPixelColor] = useState('#f59e0b');
   const [pixelMirror, setPixelMirror] = useState(true);
@@ -208,6 +259,7 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
       bodyIcon: draft.icon,
       crest: 'none',
       pixels: createEmptyPixels(),
+      autoColor: true,
     };
   }
 
@@ -750,16 +802,41 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                     </button>
                   </div>
 
-                  <label className="inline-flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={pixelMirror}
-                      onChange={(e) => setPixelMirror(e.target.checked)}
-                      className="accent-amber-500"
-                    />
-                    Mirror Left/Right while drawing
-                  </label>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pixelMirror}
+                        onChange={(e) => setPixelMirror(e.target.checked)}
+                        className="accent-amber-500"
+                      />
+                      Mirror L/R
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-amber-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={app.autoColor !== false}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            customAppearance: { ...app, autoColor: e.target.checked },
+                          })
+                        }
+                        className="accent-amber-500"
+                      />
+                      Auto Team Color
+                    </label>
+                    <button
+                      type="button"
+                      onClick={autoShadePixels}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                      title="Automatically shade outline, highlight, and midtone on your drawn silhouette"
+                    >
+                      <Sparkles className="w-2.5 h-2.5" /> Auto-Shade
+                    </button>
+                  </div>
 
+                  {/* Transparent checkerboard editor canvas */}
                   <div className="grid grid-cols-9 gap-0.5 max-w-[230px] mx-auto bg-[#120e0a] p-1.5 rounded-lg border border-amber-500/20">
                     {grid.map((row, r) =>
                       row.map((hex, c) => (
@@ -767,12 +844,18 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                           key={`${r}-${c}`}
                           type="button"
                           onClick={() => paintPixel(r, c)}
-                          style={{ backgroundColor: hex || '#1e1812' }}
+                          style={{
+                            backgroundColor: hex || ((r + c) % 2 === 0 ? '#27221d' : '#1b1713'),
+                          }}
                           className="aspect-square rounded-[2px] border border-white/5 hover:border-amber-300 cursor-pointer"
+                          title={hex ? 'Click to erase or recolor' : 'Transparent pixel'}
                         />
                       ))
                     )}
                   </div>
+                  <p className="text-[10px] text-stone-400 text-center">
+                    Background is transparent on the board. Auto Team Color adapts your shading to White, Black, Red, &amp; Blue.
+                  </p>
                 </div>
               );
             })()}
@@ -838,6 +921,7 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                         rules: { ...draft.rules, [key]: checked },
                       });
                       if (key === 'enPassant' && checked) setShowEpMenu(true);
+                      if (key === 'castleKing' && checked) setShowCastleMenu(true);
                     }}
                     className="mt-0.5 accent-amber-500"
                   />
@@ -853,7 +937,19 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                           }}
                           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[10px] font-semibold text-purple-200 hover:bg-purple-500/35 cursor-pointer"
                         >
-                          <Sliders className="w-2.5 h-2.5" /> {showEpMenu ? 'Hide Criteria' : 'Criteria'}
+                          <Sliders className="w-2.5 h-2.5" /> {showEpMenu ? 'Hide Menu' : 'Customize'}
+                        </button>
+                      )}
+                      {key === 'castleKing' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setShowCastleMenu((s) => !s);
+                          }}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                        >
+                          <Sliders className="w-2.5 h-2.5" /> {showCastleMenu ? 'Hide Menu' : 'Customize'}
                         </button>
                       )}
                     </div>
@@ -861,11 +957,134 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                   </div>
                 </label>
 
-                {/* En Passant Criteria Menu */}
+                {/* Castling Rules & Movement Menu */}
+                {key === 'castleKing' && showCastleMenu && (
+                  <div className="ml-3 p-2.5 rounded-xl bg-[#14100c] border border-amber-400/40 space-y-2.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      Castling Movement &amp; Rules
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="pf-c-steps" className="text-[10px] uppercase text-stone-400">
+                          King Steps
+                        </label>
+                        <select
+                          id="pf-c-steps"
+                          value={castleCriteria.kingSteps}
+                          onChange={(e) => updateCastleCriteria({ kingSteps: Number(e.target.value) })}
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-amber-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value={1}>1 square</option>
+                          <option value={2}>2 squares (Classic)</option>
+                          <option value={3}>3 squares</option>
+                          <option value={4}>4 squares</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pf-c-rook" className="text-[10px] uppercase text-stone-400">
+                          Partner Landing
+                        </label>
+                        <select
+                          id="pf-c-rook"
+                          value={castleCriteria.rookPlacement}
+                          onChange={(e) =>
+                            updateCastleCriteria({ rookPlacement: e.target.value as CastlingRookPlacement })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-amber-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="adjacent_inner">Behind King (Classic)</option>
+                          <option value="swap_positions">Swap Squares</option>
+                          <option value="adjacent_outer">Outer Side of King</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="pf-c-partner" className="text-[10px] uppercase text-stone-400">
+                          Partner Pieces
+                        </label>
+                        <select
+                          id="pf-c-partner"
+                          value={castleCriteria.partnerFilter}
+                          onChange={(e) =>
+                            updateCastleCriteria({ partnerFilter: e.target.value as CastlingPartnerFilter })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-amber-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="castle_rooks">Castling Rooks</option>
+                          <option value="rooks_only">Rooks Only</option>
+                          <option value="any_unmoved">Any Non-Royal Ally</option>
+                          <option value="custom_pieces">Specific Pieces...</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pf-c-axes" className="text-[10px] uppercase text-stone-400">
+                          Directions
+                        </label>
+                        <select
+                          id="pf-c-axes"
+                          value={castleCriteria.axes}
+                          onChange={(e) => updateCastleCriteria({ axes: e.target.value as CastlingAxes })}
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-amber-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="horizontal">Horizontal (Classic)</option>
+                          <option value="orthogonal_4">All 4 Orthogonal</option>
+                          <option value="all_8">All 8 Directions</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="flex items-center gap-2 text-[11px] text-stone-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={castleCriteria.requireUnmoved}
+                          onChange={(e) => updateCastleCriteria({ requireUnmoved: e.target.checked })}
+                          className="accent-amber-400"
+                        />
+                        Require both pieces unmoved
+                      </label>
+                      <label className="flex items-center gap-2 text-[11px] text-stone-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={castleCriteria.allowOutOfCheck}
+                          onChange={(e) => updateCastleCriteria({ allowOutOfCheck: e.target.checked })}
+                          className="accent-amber-400"
+                        />
+                        Allow castling out of check
+                      </label>
+                      <label className="flex items-center gap-2 text-[11px] text-stone-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={castleCriteria.allowThroughCheck}
+                          onChange={(e) => updateCastleCriteria({ allowThroughCheck: e.target.checked })}
+                          className="accent-amber-400"
+                        />
+                        Allow castling through check
+                      </label>
+                    </div>
+                    {castleCriteria.partnerFilter === 'custom_pieces' && (
+                      <div className="grid grid-cols-2 gap-1 max-h-24 overflow-y-auto">
+                        {pieces.filter((p) => !p.rules.royal).map((p) => (
+                          <label key={p.id} className="flex items-center gap-1.5 text-[10px] text-stone-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={(castleCriteria.customPartnerPieceIds ?? []).includes(p.id)}
+                              onChange={() => toggleCustomCastlePartner(p.id)}
+                              className="accent-amber-400"
+                            />
+                            <span className="truncate">{p.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* En Passant Criteria & Movement Menu */}
                 {key === 'enPassant' && showEpMenu && (
                   <div className="ml-3 p-2.5 rounded-xl bg-[#14100c] border border-purple-400/40 space-y-2.5">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                      En Passant Criteria
+                      En Passant Movement &amp; Criteria
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
@@ -899,6 +1118,43 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                           <option value={1}>1+ square</option>
                           <option value={2}>2+ squares (Classic)</option>
                           <option value={3}>3+ squares</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="pf-ep-land" className="text-[10px] uppercase text-stone-400">
+                          Capture Movement
+                        </label>
+                        <select
+                          id="pf-ep-land"
+                          value={epCriteria.landingMode ?? 'behind_target'}
+                          onChange={(e) =>
+                            updateEpCriteria({ landingMode: e.target.value as EnPassantLandingMode })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="behind_target">Land Behind (Classic)</option>
+                          <option value="onto_target">Land on Target</option>
+                          <option value="stay_in_place">Stay in Place (Ranged)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pf-ep-reach" className="text-[10px] uppercase text-stone-400">
+                          Capture Reach
+                        </label>
+                        <select
+                          id="pf-ep-reach"
+                          value={epCriteria.captureReach ?? 'diagonal_forward'}
+                          onChange={(e) =>
+                            updateEpCriteria({ captureReach: e.target.value as EnPassantReach })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-purple-500/30 px-2 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="diagonal_forward">Diagonal Forward</option>
+                          <option value="orthogonal_adjacent">Orthogonal Adjacent</option>
+                          <option value="any_adjacent_8">All 8 Adjacent</option>
                         </select>
                       </div>
                     </div>

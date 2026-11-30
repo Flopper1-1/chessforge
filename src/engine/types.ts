@@ -75,22 +75,25 @@ export interface CustomPieceAppearance {
   accentColor?: string;
   glowColor?: string;
   pixels?: string[][];
+  /** When true, pixel art automatically adapts its palette to White/Black/Red/Blue teams. */
+  autoColor?: boolean;
 }
 
 export type EnPassantTargetFilter = 'double_steppers' | 'pawns_only' | 'any_piece' | 'custom_pieces';
 export type EnPassantTriggerMode = 'passed_through' | 'landed_adjacent';
+export type EnPassantLandingMode = 'behind_target' | 'onto_target' | 'stay_in_place';
+export type EnPassantReach = 'diagonal_forward' | 'orthogonal_adjacent' | 'any_adjacent_8';
 
 export interface EnPassantCriteria {
-  /** Which enemy pieces can be captured via En Passant. */
   targetFilter: EnPassantTargetFilter;
-  /** Specific piece IDs when targetFilter === 'custom_pieces'. */
   customTargetPieceIds?: string[];
-  /** Minimum squares the enemy piece must have moved to trigger En Passant (1, 2, or 3). */
   minTriggerSteps: number;
-  /** Whether the enemy must have skipped over the EP square or just landed adjacent. */
   triggerMode: EnPassantTriggerMode;
-  /** Only trigger on the enemy piece's very first move (classic chess = true). */
   firstMoveOnly: boolean;
+  /** Where the capturing piece ends up after En Passant. */
+  landingMode?: EnPassantLandingMode;
+  /** Which relative squares can trigger En Passant. */
+  captureReach?: EnPassantReach;
 }
 
 export const DEFAULT_EN_PASSANT_CRITERIA: EnPassantCriteria = {
@@ -98,6 +101,40 @@ export const DEFAULT_EN_PASSANT_CRITERIA: EnPassantCriteria = {
   minTriggerSteps: 2,
   triggerMode: 'passed_through',
   firstMoveOnly: true,
+  landingMode: 'behind_target',
+  captureReach: 'diagonal_forward',
+};
+
+export type CastlingRookPlacement = 'adjacent_inner' | 'swap_positions' | 'adjacent_outer';
+export type CastlingPartnerFilter = 'castle_rooks' | 'rooks_only' | 'any_unmoved' | 'custom_pieces';
+export type CastlingAxes = 'horizontal' | 'orthogonal_4' | 'all_8';
+
+export interface CastlingCriteria {
+  /** How many squares the King moves toward its castling partner (1..4, classic = 2). */
+  kingSteps: number;
+  /** Where the Rook/partner lands relative to the King. */
+  rookPlacement: CastlingRookPlacement;
+  /** Which friendly pieces can act as castling partners. */
+  partnerFilter: CastlingPartnerFilter;
+  customPartnerPieceIds?: string[];
+  /** Which directions castling can scan along. */
+  axes: CastlingAxes;
+  /** Classic chess requires both King & partner to be unmoved. */
+  requireUnmoved: boolean;
+  /** Allow castling even if the King is currently in check. */
+  allowOutOfCheck: boolean;
+  /** Allow castling even if the King passes through an attacked square. */
+  allowThroughCheck: boolean;
+}
+
+export const DEFAULT_CASTLING_CRITERIA: CastlingCriteria = {
+  kingSteps: 2,
+  rookPlacement: 'adjacent_inner',
+  partnerFilter: 'castle_rooks',
+  axes: 'horizontal',
+  requireUnmoved: true,
+  allowOutOfCheck: false,
+  allowThroughCheck: false,
 };
 
 export interface PieceRules {
@@ -107,9 +144,8 @@ export interface PieceRules {
   rangedAttack?: boolean;
   pawnDoubleStep?: boolean;
   enPassant?: boolean;
-  /** Custom En Passant criteria configured for this piece. */
   enPassantCriteria?: Partial<EnPassantCriteria>;
-  /** When true, this piece's hops and slides are NOT rotated/mirrored for Black/Red/Blue. */
+  castlingCriteria?: Partial<CastlingCriteria>;
   noMirrorMovement?: boolean;
   castleKing?: boolean;
   castleRook?: boolean;
@@ -188,9 +224,9 @@ export type PromotionRuleMode =
 
 export interface BoardRuleSettings {
   castlingEnabled: boolean;
+  castlingCriteria?: Partial<CastlingCriteria>;
   enPassantEnabled: boolean;
   enPassantCriteria?: Partial<EnPassantCriteria>;
-  /** When true, no piece movements are mirrored/rotated for opposing colors. */
   noMirrorPieceMovements?: boolean;
   drawByRepetition: boolean;
   drawByFiftyMove: boolean;
@@ -205,6 +241,7 @@ export interface BoardRuleSettings {
 
 export const DEFAULT_BOARD_RULES: BoardRuleSettings = {
   castlingEnabled: true,
+  castlingCriteria: { ...DEFAULT_CASTLING_CRITERIA },
   enPassantEnabled: true,
   enPassantCriteria: { ...DEFAULT_EN_PASSANT_CRITERIA },
   noMirrorPieceMovements: false,
@@ -327,9 +364,16 @@ export type AIDifficulty = 'novice' | 'tactician' | 'grandmaster';
 
 export type PlayerControl = 'human' | 'ai';
 
+export type CampaignChapterId =
+  | 'Academy Isle'
+  | 'Iron Citadel'
+  | 'Portal Archipelago'
+  | 'Grandmaster Spire'
+  | 'Astral Forge';
+
 export interface AdventureNode {
   id: string;
-  island: 'Academy Isle' | 'Iron Citadel' | 'Portal Archipelago' | 'Grandmaster Spire';
+  island: CampaignChapterId;
   islandIndex: number;
   order: number;
   title: string;

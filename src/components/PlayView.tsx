@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -8,6 +8,7 @@ import {
   Flag,
   FlipVertical2,
   Handshake,
+  Radio,
   RotateCcw,
   Share2,
   Sliders,
@@ -16,8 +17,11 @@ import {
   Trophy,
   Undo2,
   User,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
+import { P2PMessage, P2PSession } from '../engine/p2p';
 import {
   AdventureNode,
   AIDifficulty,
@@ -112,6 +116,23 @@ export const PlayView: React.FC<PlayViewProps> = ({
   const [showShareModal, setShowShareModal] = useState(false);
   const [importText, setImportText] = useState('');
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+
+  // Peer-to-Peer WebRTC state
+  const p2pRef = useRef<P2PSession | null>(null);
+  const [showP2PModal, setShowP2PModal] = useState(false);
+  const [p2pTab, setP2pTab] = useState<'host' | 'join'>('host');
+  const [p2pStatus, setP2pStatus] = useState<'idle' | 'connecting' | 'connected' | 'disconnected'>('idle');
+  const [p2pLocalColor, setP2pLocalColor] = useState<Color>('white');
+  const [p2pInviteCode, setP2pInviteCode] = useState('');
+  const [p2pAnswerCode, setP2pAnswerCode] = useState('');
+  const [p2pInputCode, setP2pInputCode] = useState('');
+  const [p2pNotice, setP2pNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      p2pRef.current?.close();
+    };
+  }, []);
 
   const gameState = historyStates[historyStates.length - 1];
   const boardRules = useMemo(() => getBoardRules(gameState.boardDef), [gameState.boardDef]);
@@ -240,16 +261,106 @@ export const PlayView: React.FC<PlayViewProps> = ({
     }
   }
 
+  function handleIncomingP2P(msg: P2PMessage) {
+    if (msg.type === 'move') {
+      setHistoryStates((prev) => {
+        const cur = prev[prev.length - 1];
+        const next = makeGameMove(cur, msg.move, registry);
+        playMoveSound(msg.move, next);
+        return [...prev, next];
+      });
+    } else if (msg.type === 'reset') {
+      setHistoryStates([createInitialGameState(activeBoard, registry)]);
+      setSelected(null);
+      setPendingPromotionMoves(null);
+    } else if (msg.type === 'resign') {
+      setHistoryStates((prev) => {
+        const cur = prev[prev.length - 1];
+        const opp = cur.players.find((c) => c !== msg.color) ?? 'white';
+        return [
+          ...prev,
+          { ...cur, status: 'victory', winner: opp, statusReason: `${COLOR_LABELS[msg.color]} resigned (P2P).` },
+        ];
+      });
+    } else if (msg.type === 'draw_accept' || msg.type === 'draw_offer') {
+      setHistoryStates((prev) => {
+        const cur = prev[prev.length - 1];
+        return [...prev, { ...cur, status: 'draw', winner: undefined, statusReason: 'Draw agreed over P2P.' }];
+      });
+    }
+  }
+
+  async function startP2PHost() {
+    p2pRef.current?.close();
+    setP2pNotice('Generating WebRTC invite code...');
+    const session = new P2PSession('host', 'white', handleIncomingP2P, (st) => {
+      setP2pStatus(st);
+      if (st === 'connected') {
+        setPlayerControls({ white: 'human', black: 'human', red: 'human', blue: 'human' });
+        setP2pNotice('Connected! You play White.');
+      }
+    });
+    p2pRef.current = session;
+    setP2pLocalColor('white');
+    const code = await session.createHostInvite(activeBoard, allPieces);
+    setP2pInviteCode(code);
+    setP2pNotice('Share the Invite Code with your friend, then paste their Answer Code below.');
+  }
+
+  async function hostAcceptAnswer() {
+    if (!p2pRef.current || !p2pInputCode.trim()) return;
+    const ok = await p2pRef.current.acceptGuestAnswer(p2pInputCode);
+    setP2pNotice(ok ? 'Connecting to peer...' : 'Invalid Answer Code.');
+  }
+
+  async function joinP2PHost() {
+    if (!p2pInputCode.trim()) return;
+    p2pRef.current?.close();
+    setP2pNotice('Joining host session...');
+    const session = new P2PSession('guest', 'black', handleIncomingP2P, (st) => {
+      setP2pStatus(st);
+      if (st === 'connected') {
+        setPlayerControls({ white: 'human', black: 'human', red: 'human', blue: 'human' });
+        setFlipped(true);
+        setP2pNotice('Connected! You play Black.');
+      }
+    });
+    p2pRef.current = session;
+    setP2pLocalColor('black');
+    const res = await session.acceptHostInvite(p2pInputCode);
+    if (!res) {
+      setP2pNotice('Invalid Invite Code.');
+      return;
+    }
+    onImportBoard(res.board, res.customPieces);
+    setP2pAnswerCode(res.answerCode);
+    setP2pNotice('Board synced! Send the Answer Code back to your host to complete connection.');
+  }
+
+  function disconnectP2P() {
+    p2pRef.current?.close();
+    p2pRef.current = null;
+    setP2pStatus('idle');
+    setP2pInviteCode('');
+    setP2pAnswerCode('');
+    setP2pInputCode('');
+    setP2pNotice(null);
+  }
+
   function executeMove(move: Move) {
     const next = makeGameMove(gameState, move, registry);
     playMoveSound(move, next);
     setHistoryStates((prev) => [...prev, next]);
     setSelected(null);
     setPendingPromotionMoves(null);
+    if (p2pStatus === 'connected') {
+      p2pRef.current?.send({ type: 'move', move });
+    }
   }
 
   function handleSquareClick(r: number, c: number) {
     if (aiThinking || pendingPromotionMoves || isCurrentTurnAI) return;
+    if (p2pStatus === 'connected' && gameState.turn !== p2pLocalColor) return;
     if (gameState.status !== 'playing' && gameState.status !== 'check') return;
 
     if (selected) {
@@ -549,6 +660,26 @@ export const PlayView: React.FC<PlayViewProps> = ({
               <Flag className="w-3.5 h-3.5" /> Resign
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowP2PModal(true)}
+            className={`w-full flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold border cursor-pointer ${
+              p2pStatus === 'connected'
+                ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                : 'bg-[#1b1510] border-sky-500/35 text-sky-200 hover:border-sky-400'
+            }`}
+          >
+            {p2pStatus === 'connected' ? (
+              <>
+                <Wifi className="w-3.5 h-3.5" /> P2P Connected ({COLOR_LABELS[p2pLocalColor]})
+              </>
+            ) : (
+              <>
+                <Radio className="w-3.5 h-3.5" /> Peer-to-Peer Multiplayer
+              </>
+            )}
+          </button>
 
           <button
             type="button"
@@ -944,6 +1075,189 @@ export const PlayView: React.FC<PlayViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Peer-to-Peer WebRTC Modal */}
+      {showP2PModal && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="parchment-panel rounded-2xl max-w-lg w-full p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Radio className="w-4 h-4 text-sky-400" />
+                <h3 className="font-display text-lg font-bold text-amber-200">
+                  Peer-to-Peer Multiplayer (WebRTC)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowP2PModal(false)}
+                className="text-stone-400 hover:text-white p-1 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-stone-300 leading-relaxed">
+              Play directly against a friend on any custom board with zero central server. Share your Invite Code and exchange the Answer Code to connect!
+            </p>
+
+            {p2pStatus === 'connected' ? (
+              <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
+                    <Wifi className="w-4 h-4" /> Direct P2P Connected
+                  </span>
+                  <span className="text-xs font-mono text-amber-200">
+                    You play {COLOR_LABELS[p2pLocalColor]}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={disconnectP2P}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 cursor-pointer"
+                >
+                  <WifiOff className="w-3.5 h-3.5" /> Disconnect
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setP2pTab('host');
+                      setP2pNotice(null);
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                      p2pTab === 'host'
+                        ? 'bg-amber-600 text-stone-950'
+                        : 'bg-[#19130e] text-stone-300 border border-amber-500/20'
+                    }`}
+                  >
+                    Host Match (White)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setP2pTab('join');
+                      setP2pNotice(null);
+                    }}
+                    className={`py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                      p2pTab === 'join'
+                        ? 'bg-amber-600 text-stone-950'
+                        : 'bg-[#19130e] text-stone-300 border border-amber-500/20'
+                    }`}
+                  >
+                    Join Match (Black)
+                  </button>
+                </div>
+
+                {p2pTab === 'host' ? (
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={startP2PHost}
+                      className="w-full py-2 rounded-xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-500 cursor-pointer"
+                    >
+                      1. Generate Host Invite Code (Syncs &ldquo;{activeBoard.name}&rdquo;)
+                    </button>
+                    {p2pInviteCode && (
+                      <div className="space-y-1">
+                        <textarea
+                          readOnly
+                          rows={2}
+                          value={p2pInviteCode}
+                          className="w-full rounded-lg bg-[#14100c] border border-sky-500/30 p-2 text-[11px] font-mono text-sky-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(p2pInviteCode);
+                            setP2pNotice('Invite Code copied! Send it to your friend.');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-600 text-stone-950 text-xs font-semibold cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" /> Copy Invite Code
+                        </button>
+                      </div>
+                    )}
+                    <div className="space-y-1.5 pt-2 border-t border-amber-500/15">
+                      <label htmlFor="p2p-ans-in" className="text-xs text-stone-300 font-semibold">
+                        2. Paste Guest&apos;s Answer Code
+                      </label>
+                      <textarea
+                        id="p2p-ans-in"
+                        rows={2}
+                        value={p2pInputCode}
+                        onChange={(e) => setP2pInputCode(e.target.value)}
+                        placeholder="Paste Answer Code here..."
+                        className="w-full rounded-lg bg-[#14100c] border border-amber-500/25 p-2 text-[11px] font-mono text-stone-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={hostAcceptAnswer}
+                        disabled={!p2pInviteCode || !p2pInputCode.trim()}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        Connect Peer
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label htmlFor="p2p-inv-in" className="text-xs text-stone-300 font-semibold">
+                        1. Paste Host&apos;s Invite Code
+                      </label>
+                      <textarea
+                        id="p2p-inv-in"
+                        rows={2}
+                        value={p2pInputCode}
+                        onChange={(e) => setP2pInputCode(e.target.value)}
+                        placeholder="Paste Invite Code here..."
+                        className="w-full rounded-lg bg-[#14100c] border border-amber-500/25 p-2 text-[11px] font-mono text-stone-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={joinP2PHost}
+                        disabled={!p2pInputCode.trim()}
+                        className="w-full py-2 rounded-xl bg-sky-600 text-white font-bold text-xs hover:bg-sky-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        Sync Board &amp; Generate Answer Code
+                      </button>
+                    </div>
+                    {p2pAnswerCode && (
+                      <div className="space-y-1 pt-2 border-t border-amber-500/15">
+                        <span className="text-xs text-stone-300 font-semibold">
+                          2. Send this Answer Code back to Host:
+                        </span>
+                        <textarea
+                          readOnly
+                          rows={2}
+                          value={p2pAnswerCode}
+                          className="w-full rounded-lg bg-[#14100c] border border-emerald-500/30 p-2 text-[11px] font-mono text-emerald-200"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(p2pAnswerCode);
+                            setP2pNotice('Answer Code copied! Send it to the Host.');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" /> Copy Answer Code
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            {p2pNotice && <p className="text-xs text-amber-300">{p2pNotice}</p>}
+          </div>
+        </div>
+      )}
 
       {/* Share / Import Modal */}
       {showShareModal && (

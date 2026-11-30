@@ -2,10 +2,12 @@ import {
   ALL_COLORS,
   BoardDefinition,
   BoardRuleSettings,
+  CastlingCriteria,
   Color,
   COLOR_LABELS,
   Coord,
   DEFAULT_BOARD_RULES,
+  DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
   Direction8,
   DIRECTIONS_8,
@@ -55,6 +57,17 @@ export function getEffectiveEnPassantCriteria(
     ...DEFAULT_EN_PASSANT_CRITERIA,
     ...(rules.enPassantCriteria ?? {}),
     ...(pieceDef.rules.enPassantCriteria ?? {}),
+  };
+}
+
+export function getEffectiveCastlingCriteria(
+  pieceDef: PieceDefinition,
+  rules: BoardRuleSettings
+): CastlingCriteria {
+  return {
+    ...DEFAULT_CASTLING_CRITERIA,
+    ...(rules.castlingCriteria ?? {}),
+    ...(pieceDef.rules.castlingCriteria ?? {}),
   };
 }
 
@@ -649,7 +662,7 @@ export function generatePseudoMovesForSquare(
     }
   }
 
-  // 3. Standard En Passant capture (respects En Passant Criteria)
+  // 3. Standard En Passant capture (respects En Passant Criteria & custom movement/landing)
   if (
     rules.enPassantEnabled &&
     (def.rules.enPassant || def.rules.pawnDoubleStep) &&
@@ -657,8 +670,6 @@ export function generatePseudoMovesForSquare(
     enPassantTarget.pawnColor !== piece.color
   ) {
     const ep = enPassantTarget.targetSquare;
-    const diagLeft = rotateOffsetForColor(-1, -1, orientColor);
-    const diagRight = rotateOffsetForColor(-1, 1, orientColor);
     const epPawn = grid[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
     const epTile = tiles[enPassantTarget.pawnSquare.r]?.[enPassantTarget.pawnSquare.c];
     const targetDef = epPawn ? registry[epPawn.pieceId] : undefined;
@@ -670,43 +681,95 @@ export function generatePseudoMovesForSquare(
       matchesEnPassantCriteria(enPassantTarget, epPawn, targetDef, epCriteria) &&
       canCaptureTarget(def, epPawn, targetDef, epTile)
     ) {
-      const candidates: Coord[] =
-        epCriteria.triggerMode === 'passed_through'
-          ? [ep]
-          : [
-              { r: r + diagLeft.dr, c: c + diagLeft.dc },
-              { r: r + diagRight.dr, c: c + diagRight.dc },
-            ];
+      const reach = epCriteria.captureReach ?? 'diagonal_forward';
+      const landingMode = epCriteria.landingMode ?? 'behind_target';
 
-      for (const dest of candidates) {
-        const matchesDiag =
-          (r + diagLeft.dr === dest.r && c + diagLeft.dc === dest.c) ||
-          (r + diagRight.dr === dest.r && c + diagRight.dc === dest.c);
-        const adjacentOk =
-          epCriteria.triggerMode === 'passed_through' ||
-          (Math.abs(enPassantTarget.pawnSquare.r - r) <= 1 &&
-            Math.abs(enPassantTarget.pawnSquare.c - c) <= 1);
-        if (
-          matchesDiag &&
-          adjacentOk &&
-          dest.r >= 0 &&
-          dest.r < rows &&
-          dest.c >= 0 &&
-          dest.c < cols &&
-          !isImpassableTile(tiles[dest.r][dest.c]) &&
-          !grid[dest.r][dest.c] &&
-          !moves.some((m) => m.to.r === dest.r && m.to.c === dest.c && m.enPassantCaptureCoord)
-        ) {
+      // Determine allowed landing/reach offsets relative to (r, c)
+      const reachOffsets: { dr: number; dc: number }[] =
+        reach === 'orthogonal_adjacent'
+          ? [{ dr: -1, dc: 0 }, { dr: 1, dc: 0 }, { dr: 0, dc: -1 }, { dr: 0, dc: 1 }]
+          : reach === 'any_adjacent_8'
+            ? [
+                { dr: -1, dc: -1 }, { dr: -1, dc: 0 }, { dr: -1, dc: 1 },
+                { dr: 0, dc: -1 }, { dr: 0, dc: 1 },
+                { dr: 1, dc: -1 }, { dr: 1, dc: 0 }, { dr: 1, dc: 1 },
+              ]
+            : [
+                rotateOffsetForColor(-1, -1, orientColor),
+                rotateOffsetForColor(-1, 1, orientColor),
+              ];
+
+      const isAdjacentToPawn =
+        Math.abs(enPassantTarget.pawnSquare.r - r) <= 1 &&
+        Math.abs(enPassantTarget.pawnSquare.c - c) <= 1;
+
+      if (landingMode === 'stay_in_place') {
+        const canReach =
+          epCriteria.triggerMode === 'passed_through'
+            ? reachOffsets.some((o) => r + o.dr === ep.r && c + o.dc === ep.c)
+            : isAdjacentToPawn;
+        if (canReach) {
           pushMoveWithPromotions(
             {
               from: { r, c },
-              to: { r: dest.r, c: dest.c },
+              to: enPassantTarget.pawnSquare,
+              enPassantCaptureCoord: enPassantTarget.pawnSquare,
+              isRangedCapture: true,
+              captured: epPawn,
+            },
+            true,
+            true
+          );
+        }
+      } else if (landingMode === 'onto_target') {
+        const canReach =
+          epCriteria.triggerMode === 'passed_through'
+            ? reachOffsets.some((o) => r + o.dr === ep.r && c + o.dc === ep.c)
+            : isAdjacentToPawn;
+        if (canReach) {
+          pushMoveWithPromotions(
+            {
+              from: { r, c },
+              to: enPassantTarget.pawnSquare,
               enPassantCaptureCoord: enPassantTarget.pawnSquare,
               captured: epPawn,
             },
             true,
             false
           );
+        }
+      } else {
+        // Classic 'behind_target'
+        const candidates: Coord[] =
+          epCriteria.triggerMode === 'passed_through'
+            ? [ep]
+            : reachOffsets.map((o) => ({ r: r + o.dr, c: c + o.dc }));
+
+        for (const dest of candidates) {
+          const matchesReach = reachOffsets.some((o) => r + o.dr === dest.r && c + o.dc === dest.c);
+          const adjacentOk = epCriteria.triggerMode === 'passed_through' || isAdjacentToPawn;
+          if (
+            matchesReach &&
+            adjacentOk &&
+            dest.r >= 0 &&
+            dest.r < rows &&
+            dest.c >= 0 &&
+            dest.c < cols &&
+            !isImpassableTile(tiles[dest.r][dest.c]) &&
+            !grid[dest.r][dest.c] &&
+            !moves.some((m) => m.to.r === dest.r && m.to.c === dest.c && m.enPassantCaptureCoord)
+          ) {
+            pushMoveWithPromotions(
+              {
+                from: { r, c },
+                to: { r: dest.r, c: dest.c },
+                enPassantCaptureCoord: enPassantTarget.pawnSquare,
+                captured: epPawn,
+              },
+              true,
+              false
+            );
+          }
         }
       }
     }
@@ -729,66 +792,136 @@ export function generatePseudoMovesForSquare(
     }
   }
 
-  // 5. Castling (horizontal for White/Black, vertical for Red/Blue!)
+  // 5. Castling (customizable via CastlingCriteria)
+  const castleCfg = getEffectiveCastlingCriteria(def, rules);
   if (
     !skipCastling &&
     rules.castlingEnabled &&
     (def.rules.castleKing || def.rules.royal) &&
-    !piece.hasMoved &&
-    !isSquareAttackedByEnemies(tiles, grid, { r, c }, piece.color, registry, rules)
+    (!castleCfg.requireUnmoved || !piece.hasMoved) &&
+    (castleCfg.allowOutOfCheck ||
+      !isSquareAttackedByEnemies(tiles, grid, { r, c }, piece.color, registry, rules))
   ) {
-    const isVerticalAxis = piece.color === 'red' || piece.color === 'blue';
-    for (const side of ['kingside', 'queenside'] as const) {
-      const stepSign = side === 'kingside' ? 1 : -1;
-      const drStep = isVerticalAxis ? stepSign : 0;
-      const dcStep = isVerticalAxis ? 0 : stepSign;
+    const isVerticalDefault = piece.color === 'red' || piece.color === 'blue';
+    const scanDirs: { dr: number; dc: number; side: 'kingside' | 'queenside' }[] =
+      castleCfg.axes === 'all_8'
+        ? [
+            { dr: 0, dc: 1, side: 'kingside' },
+            { dr: 0, dc: -1, side: 'queenside' },
+            { dr: 1, dc: 0, side: 'kingside' },
+            { dr: -1, dc: 0, side: 'queenside' },
+            { dr: 1, dc: 1, side: 'kingside' },
+            { dr: -1, dc: -1, side: 'queenside' },
+            { dr: 1, dc: -1, side: 'queenside' },
+            { dr: -1, dc: 1, side: 'kingside' },
+          ]
+        : castleCfg.axes === 'orthogonal_4'
+          ? [
+              { dr: 0, dc: 1, side: 'kingside' },
+              { dr: 0, dc: -1, side: 'queenside' },
+              { dr: 1, dc: 0, side: 'kingside' },
+              { dr: -1, dc: 0, side: 'queenside' },
+            ]
+          : isVerticalDefault
+            ? [
+                { dr: 1, dc: 0, side: 'kingside' },
+                { dr: -1, dc: 0, side: 'queenside' },
+              ]
+            : [
+                { dr: 0, dc: 1, side: 'kingside' },
+                { dr: 0, dc: -1, side: 'queenside' },
+              ];
 
+    for (const dir of scanDirs) {
       let rookCoord: Coord | null = null;
-      let sr = r + drStep;
-      let sc = c + dcStep;
+      let sr = r + dir.dr;
+      let sc = c + dir.dc;
       while (sr >= 0 && sr < rows && sc >= 0 && sc < cols) {
         if (isImpassableTile(tiles[sr][sc])) break;
         const occ = grid[sr][sc];
         if (occ) {
           const occDef = registry[occ.pieceId];
-          if (
+          const movedOk = !castleCfg.requireUnmoved || !occ.hasMoved;
+          const partnerOk =
             occ.color === piece.color &&
-            !occ.hasMoved &&
+            movedOk &&
             occDef &&
-            (occDef.rules.castleRook || occ.pieceId === 'rook')
-          ) {
+            (castleCfg.partnerFilter === 'any_unmoved'
+              ? !occDef.rules.royal
+              : castleCfg.partnerFilter === 'rooks_only'
+                ? occ.pieceId === 'rook'
+                : castleCfg.partnerFilter === 'custom_pieces'
+                  ? (castleCfg.customPartnerPieceIds ?? []).includes(occ.pieceId)
+                  : Boolean(occDef.rules.castleRook || occ.pieceId === 'rook'));
+          if (partnerOk) {
             rookCoord = { r: sr, c: sc };
           }
           break;
         }
-        sr += drStep;
-        sc += dcStep;
+        sr += dir.dr;
+        sc += dir.dc;
       }
 
       if (rookCoord) {
-        const dist = Math.abs(rookCoord.r - r) + Math.abs(rookCoord.c - c);
-        if (dist >= 2) {
-          const kTarget = { r: r + drStep * 2, c: c + dcStep * 2 };
-          const rTarget = { r: r + drStep, c: c + dcStep };
-          if (
-            kTarget.r >= 0 && kTarget.r < rows && kTarget.c >= 0 && kTarget.c < cols &&
-            !isImpassableTile(tiles[kTarget.r][kTarget.c]) &&
-            !isImpassableTile(tiles[rTarget.r][rTarget.c])
-          ) {
-            const passSafe = !isSquareAttackedByEnemies(tiles, grid, rTarget, piece.color, registry, rules);
-            const landSafe = !isSquareAttackedByEnemies(tiles, grid, kTarget, piece.color, registry, rules);
-            if (passSafe && landSafe) {
-              moves.push({
-                from: { r, c },
-                to: kTarget,
-                castling: {
-                  rookFrom: rookCoord,
-                  rookTo: rTarget,
-                  side,
-                },
-                notation: side === 'kingside' ? 'O-O' : 'O-O-O',
-              });
+        const dist = Math.max(Math.abs(rookCoord.r - r), Math.abs(rookCoord.c - c));
+        const kingStepDist =
+          castleCfg.rookPlacement === 'swap_positions'
+            ? dist
+            : Math.min(Math.max(1, castleCfg.kingSteps), dist);
+
+        const kTarget: Coord =
+          castleCfg.rookPlacement === 'swap_positions'
+            ? { ...rookCoord }
+            : { r: r + dir.dr * kingStepDist, c: c + dir.dc * kingStepDist };
+
+        const rTarget: Coord =
+          castleCfg.rookPlacement === 'swap_positions'
+            ? { r, c }
+            : castleCfg.rookPlacement === 'adjacent_outer'
+              ? { r: kTarget.r + dir.dr, c: kTarget.c + dir.dc }
+              : { r: kTarget.r - dir.dr, c: kTarget.c - dir.dc };
+
+        const inBounds = (pt: Coord) =>
+          pt.r >= 0 && pt.r < rows && pt.c >= 0 && pt.c < cols && !isImpassableTile(tiles[pt.r][pt.c]);
+
+        const destClear = (pt: Coord) => {
+          const occ = grid[pt.r][pt.c];
+          if (!occ) return true;
+          return (
+            (pt.r === r && pt.c === c) ||
+            (pt.r === rookCoord!.r && pt.c === rookCoord!.c)
+          );
+        };
+
+        if (
+          dist >= 1 &&
+          inBounds(kTarget) &&
+          inBounds(rTarget) &&
+          !(kTarget.r === rTarget.r && kTarget.c === rTarget.c) &&
+          destClear(kTarget) &&
+          destClear(rTarget)
+        ) {
+          let pathSafe = true;
+          if (!castleCfg.allowThroughCheck) {
+            for (let step = 1; step <= kingStepDist; step++) {
+              const checkSq = { r: r + dir.dr * step, c: c + dir.dc * step };
+              if (isSquareAttackedByEnemies(tiles, grid, checkSq, piece.color, registry, rules)) {
+                pathSafe = false;
+                break;
+              }
             }
+          }
+          if (pathSafe) {
+            moves.push({
+              from: { r, c },
+              to: kTarget,
+              castling: {
+                rookFrom: rookCoord,
+                rookTo: rTarget,
+                side: dir.side,
+              },
+              notation: dir.side === 'kingside' ? 'O-O' : 'O-O-O',
+            });
           }
         }
       }
@@ -977,17 +1110,32 @@ function isInsufficientMaterial(
   grid: (PlacedPiece | null)[][],
   registry: PieceRegistry
 ): boolean {
-  const nonRoyals: PieceDefinition[] = [];
-  for (const row of grid) {
-    for (const p of row) {
+  const nonRoyals: { def: PieceDefinition; squareParity: number }[] = [];
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      const p = grid[r][c];
       if (!p) continue;
       const def = registry[p.pieceId];
       if (!def) continue;
-      if (!def.rules.royal) nonRoyals.push(def);
+      if (!def.rules.royal) {
+        nonRoyals.push({ def, squareParity: (r + c) % 2 });
+      }
     }
   }
+  // K vs K
   if (nonRoyals.length === 0) return true;
-  if (nonRoyals.length === 1 && (nonRoyals[0].id === 'bishop' || nonRoyals[0].id === 'knight')) {
+  // K + B vs K, or K + N vs K
+  if (
+    nonRoyals.length === 1 &&
+    (nonRoyals[0].def.id === 'bishop' || nonRoyals[0].def.id === 'knight')
+  ) {
+    return true;
+  }
+  // All remaining non-royals are Bishops on the same square color (e.g. K+B vs K+B same color)
+  if (
+    nonRoyals.every((item) => item.def.id === 'bishop') &&
+    nonRoyals.every((item) => item.squareParity === nonRoyals[0].squareParity)
+  ) {
     return true;
   }
   return false;

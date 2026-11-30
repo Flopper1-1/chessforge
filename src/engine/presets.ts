@@ -759,6 +759,92 @@ function buildThreePlayerCitadel(): BoardDefinition {
   };
 }
 
+function buildGlacierGambit(): BoardDefinition {
+  const { tiles, pieces } = createEmptyGrid(8, 8);
+  addStandardPromotions(tiles);
+  for (const [r, c] of [[3, 2], [3, 5], [4, 2], [4, 5], [2, 3], [5, 4]]) {
+    tiles[r][c] = { rule: 'ice' };
+  }
+  const back = ['rook', 'knight', 'phantom', 'queen', 'king', 'bishop', 'knight', 'rook'];
+  for (let c = 0; c < 8; c++) {
+    pieces[0][c] = makePiece(back[c], 'black');
+    pieces[1][c] = makePiece('pawn', 'black');
+    pieces[6][c] = makePiece('pawn', 'white');
+    pieces[7][c] = makePiece(back[c], 'white');
+  }
+  return {
+    id: 'glacier-gambit',
+    name: 'Glacier Gambit',
+    description: 'Three-Check on an icy battlefield with Phasing Phantoms and slippery Ice Slide tiles.',
+    rows: 8,
+    cols: 8,
+    tiles,
+    initialPieces: pieces,
+    theme: 'frost',
+    rules: { winCondition: 'three_check' },
+    difficulty: 2,
+    isBuiltin: true,
+  };
+}
+
+function buildMinefieldBastion(): BoardDefinition {
+  const { tiles, pieces } = createEmptyGrid(8, 8);
+  addStandardPromotions(tiles);
+  for (const [r, c] of [[3, 1], [3, 6], [4, 1], [4, 6], [3, 3], [4, 4]]) {
+    tiles[r][c] = { rule: 'trap' };
+  }
+  tiles[3][4] = { rule: 'boost' };
+  tiles[4][3] = { rule: 'boost' };
+  const back = ['rook', 'bombardier', 'golem', 'queen', 'king', 'golem', 'bombardier', 'rook'];
+  for (let c = 0; c < 8; c++) {
+    pieces[0][c] = makePiece(back[c], 'black');
+    pieces[1][c] = makePiece('pawn', 'black');
+    pieces[6][c] = makePiece('pawn', 'white');
+    pieces[7][c] = makePiece(back[c], 'white');
+  }
+  return {
+    id: 'minefield-bastion',
+    name: 'Minefield Bastion',
+    description: 'Explosive Bombardiers, Iron Golems, Spike Traps, and central Power Boost runes.',
+    rows: 8,
+    cols: 8,
+    tiles,
+    initialPieces: pieces,
+    theme: 'crimson',
+    difficulty: 3,
+    isBuiltin: true,
+  };
+}
+
+function buildSummitOfKings(): BoardDefinition {
+  const { tiles, pieces } = createEmptyGrid(9, 9);
+  addStandardPromotions(tiles);
+  tiles[4][4] = { rule: 'summit' };
+  for (const [r, c] of [[3, 3], [3, 5], [5, 3], [5, 5]]) {
+    tiles[r][c] = { rule: 'wall' };
+  }
+  const back = ['rook', 'knight', 'phantom', 'dragon', 'king', 'queen', 'phantom', 'knight', 'rook'];
+  for (let c = 0; c < 9; c++) {
+    pieces[0][c] = makePiece(back[c], 'black');
+    pieces[1][c] = makePiece('pawn', 'black');
+    pieces[7][c] = makePiece('pawn', 'white');
+    pieces[8][c] = makePiece(back[c], 'white');
+  }
+  return {
+    id: 'summit-of-kings',
+    name: 'Summit of Kings',
+    description: 'Escort your Royal through four Stone Wall pillars to claim the central Crown Summit!',
+    rows: 9,
+    cols: 9,
+    tiles,
+    initialPieces: pieces,
+    theme: 'obsidian',
+    rules: { winCondition: 'king_of_the_hill' },
+    difficulty: 3,
+    isBuiltin: true,
+  };
+}
+
 export const BUILTIN_BOARDS: BoardDefinition[] = [
   buildAcademySkirmish(),
   buildAcademyArchers(),
@@ -774,6 +860,9 @@ export const BUILTIN_BOARDS: BoardDefinition[] = [
   buildRoyalTwinKings(),
   buildDragonCrown(),
   buildGrandColosseum(),
+  buildGlacierGambit(),
+  buildMinefieldBastion(),
+  buildSummitOfKings(),
 ];
 
 export const ADVENTURE_NODES: AdventureNode[] = [
@@ -951,13 +1040,70 @@ export const ADVENTURE_NODES: AdventureNode[] = [
     islandIndex: 3,
     order: 12,
     title: 'Grandmaster Colosseum',
-    subtitle: 'Final Obelisk 10×10',
+    subtitle: 'Spire Finale 10x10',
     boardId: 'grand-colosseum',
     aiDifficulty: 'grandmaster',
-    rewardXp: 750,
-    rewardGems: 150,
-    mapX: 905,
-    mapY: 105,
+    rewardXp: 650,
+    rewardGems: 130,
+    mapX: 830,
+    mapY: 110,
     requires: ['node-11'],
+  },
+  // Chapter 5: Astral Forge (NEW!)
+  {
+    id: 'node-13',
+    island: 'Astral Forge',
+    islandIndex: 4,
+    order: 13,
+    title: 'Glacier Gambit',
+    subtitle: 'Ice Slides & Three-Check',
+    boardId: 'glacier-gambit',
+    aiDifficulty: 'tactician',
+    rewardXp: 580,
+    rewardGems: 110,
+    mapX: 900,
+    mapY: 385,
+  },
+  {
+    id: 'node-14',
+    island: 'Astral Forge',
+    islandIndex: 4,
+    order: 14,
+    title: 'Minefield Bastion',
+    subtitle: 'Traps & Bombardiers',
+    boardId: 'minefield-bastion',
+    aiDifficulty: 'tactician',
+    rewardXp: 640,
+    rewardGems: 125,
+    mapX: 950,
+    mapY: 430,
+  },
+  {
+    id: 'node-15',
+    island: 'Astral Forge',
+    islandIndex: 4,
+    order: 15,
+    title: 'Summit of Kings',
+    subtitle: 'Crown Hill & Walls',
+    boardId: 'summit-of-kings',
+    aiDifficulty: 'grandmaster',
+    rewardXp: 720,
+    rewardGems: 145,
+    mapX: 895,
+    mapY: 465,
+  },
+  {
+    id: 'node-16',
+    island: 'Astral Forge',
+    islandIndex: 4,
+    order: 16,
+    title: 'Astral 4-Way Clash',
+    subtitle: '4-Player Grand Cross',
+    boardId: 'four-player-cross',
+    aiDifficulty: 'tactician',
+    rewardXp: 900,
+    rewardGems: 200,
+    mapX: 955,
+    mapY: 340,
   },
 ];

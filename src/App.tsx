@@ -134,11 +134,17 @@ export default function App() {
   function handleUnlockAll() {
     const next: AdventureProgress = {
       completedNodeIds: ADVENTURE_NODES.map((n) => n.id),
-      xp: Math.max(progress.xp, 3500),
-      gems: Math.max(progress.gems, 500),
+      xp: Math.max(progress.xp, 5500),
+      gems: Math.max(progress.gems, 950),
     };
     setProgress(next);
     saveAdventureProgress(next);
+  }
+
+  function handleResetCampaign() {
+    const empty: AdventureProgress = { completedNodeIds: [], xp: 0, gems: 0 };
+    setProgress(empty);
+    saveAdventureProgress(empty);
   }
 
   function handleImportBoard(board: BoardDefinition, importedPieces: PieceDefinition[]) {
@@ -228,6 +234,7 @@ export default function App() {
             progress={progress}
             onPlayNode={handlePlayAdventureNode}
             onUnlockAll={handleUnlockAll}
+            onResetCampaign={handleResetCampaign}
           />
         )}
 

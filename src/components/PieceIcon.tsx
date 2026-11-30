@@ -94,35 +94,46 @@ export const PieceIcon: React.FC<PieceIconProps> = ({
   const activeIcon =
     customAppearance?.mode === 'layered' ? customAppearance.bodyIcon : icon;
 
+function hexLuminance(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0.5;
+  const r = parseInt(clean.slice(0, 2), 16) / 255;
+  const g = parseInt(clean.slice(2, 4), 16) / 255;
+  const b = parseInt(clean.slice(4, 6), 16) / 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
   if (customAppearance?.mode === 'pixel' && customAppearance.pixels) {
     const px = customAppearance.pixels;
+    const useAuto = customAppearance.autoColor !== false;
     return (
       <svg viewBox="0 0 44 44" className={className} aria-hidden="true">
-        {/* Team badge backing so all 4 teams are always crystal clear */}
-        <rect
-          x="3"
-          y="3"
-          width="38"
-          height="38"
-          rx="8"
-          fill={scheme.fill}
-          stroke={scheme.stroke}
-          strokeWidth="2.4"
-        />
+        {/* Transparent background! Pixels render directly over the board tile. */}
         {px.map((row, r) =>
-          row.map((hex, c) =>
-            hex ? (
+          row.map((hex, c) => {
+            if (!hex) return null;
+            let pixelFill = hex;
+            if (useAuto) {
+              const lum = hexLuminance(hex);
+              // Map pixel luminance to the team's 3-tone palette (outline / midtone / highlight)
+              if (lum < 0.28) pixelFill = scheme.stroke;
+              else if (lum > 0.68) pixelFill = scheme.fill;
+              else pixelFill = scheme.accent;
+            }
+            return (
               <rect
                 key={`${r}-${c}`}
-                x={6.5 + c * 3.45}
-                y={6.5 + r * 3.45}
-                width="3.6"
-                height="3.6"
-                rx="0.5"
-                fill={hex}
+                x={3.5 + c * 4.1}
+                y={3.5 + r * 4.1}
+                width="4.25"
+                height="4.25"
+                rx="0.55"
+                fill={pixelFill}
+                stroke={useAuto ? 'none' : scheme.stroke}
+                strokeWidth={useAuto ? 0 : 0.35}
               />
-            ) : null
-          )
+            );
+          })
         )}
       </svg>
     );

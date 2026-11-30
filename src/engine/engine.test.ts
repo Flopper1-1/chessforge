@@ -411,4 +411,42 @@ describe('ChessForge Variant Engine', () => {
     expect(epCap).toBeDefined();
     expect(epCap?.to).toEqual({ r: 2, c: 2 });
   });
+
+  it('detects same-color Bishop insufficient material draws and supports custom Castling rules', () => {
+    // 1. K+B vs K+B on same color square parity -> draw by insufficient material
+    const kbkb = emptyBoard(6, 6);
+    kbkb.initialPieces[0][0] = makePiece('king', 'black');
+    kbkb.initialPieces[5][5] = makePiece('king', 'white');
+    kbkb.initialPieces[1][1] = makePiece('bishop', 'black'); // parity 0
+    kbkb.initialPieces[4][4] = makePiece('bishop', 'white'); // parity 0
+    const kbState = createInitialGameState(kbkb, registry);
+    expect(kbState.status).toBe('draw');
+    expect(kbState.statusReason).toContain('insufficient');
+
+    // 2. Custom Castling: Swap Positions + 3-step/swap with any non-royal ally
+    const cb = emptyBoard(8, 8);
+    cb.rules = {
+      castlingEnabled: true,
+      castlingCriteria: {
+        kingSteps: 2,
+        rookPlacement: 'swap_positions',
+        partnerFilter: 'any_unmoved',
+        axes: 'horizontal',
+        requireUnmoved: true,
+        allowOutOfCheck: false,
+        allowThroughCheck: false,
+      },
+    };
+    cb.initialPieces[7][4] = makePiece('king', 'white');
+    cb.initialPieces[7][7] = makePiece('queen', 'white');
+    cb.initialPieces[0][4] = makePiece('king', 'black');
+    const cState = createInitialGameState(cb, registry);
+    const swapCastle = generateLegalMoves(cState.tiles, cState.grid, 'white', registry, getBoardRules(cb)).find(
+      (m) => m.castling !== undefined
+    )!;
+    expect(swapCastle).toBeDefined();
+    const afterSwap = makeGameMove(cState, swapCastle, registry);
+    expect(afterSwap.grid[7][7]?.pieceId).toBe('king');
+    expect(afterSwap.grid[7][4]?.pieceId).toBe('queen');
+  });
 });
