@@ -23,10 +23,13 @@ import {
   DEFAULT_BOARD_RULES,
   DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
+  DEFAULT_FORCED_CAPTURE_CRITERIA,
   EnPassantLandingMode,
   EnPassantReach,
   EnPassantTargetFilter,
   EnPassantTriggerMode,
+  ForcedCaptureTargetFilter,
+  ForcedCaptureTypeFilter,
   PieceDefinition,
   PiecePalette,
   PlacedPiece,
@@ -432,7 +435,7 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                 </div>
               </>
             ) : (
-              <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+              <div className="space-y-3.5 max-h-[680px] overflow-y-auto pr-1">
                 <div>
                   <label htmlFor="bf-win" className="text-[11px] uppercase text-stone-400">
                     Win Condition
@@ -717,6 +720,54 @@ export const BoardForgeView: React.FC<BoardForgeViewProps> = ({
                         />
                         First move only
                       </label>
+                    </div>
+                  );
+                })()}
+
+                {activeRules.mandatoryCapture && (() => {
+                  const fcc = {
+                    ...DEFAULT_FORCED_CAPTURE_CRITERIA,
+                    ...(activeRules.forcedCaptureCriteria ?? {}),
+                  };
+                  return (
+                    <div className="p-2.5 rounded-xl bg-[#14100c] border border-rose-400/35 space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                        Board Forced Capture Criteria
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <select
+                          value={fcc.targetFilter}
+                          onChange={(e) =>
+                            updateRules({
+                              forcedCaptureCriteria: {
+                                ...fcc,
+                                targetFilter: e.target.value as ForcedCaptureTargetFilter,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-rose-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="any_enemy">Any Enemy</option>
+                          <option value="highest_value_only">Highest Value Only</option>
+                          <option value="custom_pieces">Specific Pieces</option>
+                        </select>
+                        <select
+                          value={fcc.captureType}
+                          onChange={(e) =>
+                            updateRules({
+                              forcedCaptureCriteria: {
+                                ...fcc,
+                                captureType: e.target.value as ForcedCaptureTypeFilter,
+                              },
+                            })
+                          }
+                          className="rounded bg-[#1b1510] border border-rose-500/30 px-1.5 py-1 text-[11px] text-amber-50"
+                        >
+                          <option value="any">Any Capture</option>
+                          <option value="melee_only">Melee Only</option>
+                          <option value="ranged_only">Ranged Only</option>
+                        </select>
+                      </div>
                     </div>
                   );
                 })()}

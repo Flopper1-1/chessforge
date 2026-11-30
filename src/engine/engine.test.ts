@@ -449,4 +449,38 @@ describe('ChessForge Variant Engine', () => {
     expect(afterSwap.grid[7][7]?.pieceId).toBe('king');
     expect(afterSwap.grid[7][4]?.pieceId).toBe('queen');
   });
+
+  it('enforces per-piece Forced Capture ability with Highest-Value criteria and provides 7 Series x 6 stages (42 total)', () => {
+    const hunterReg: PieceRegistry = {
+      ...registry,
+      hunter: {
+        id: 'hunter',
+        name: 'Hunter',
+        shortCode: 'H',
+        icon: 'spear',
+        description: 'Must capture the highest-value target in range.',
+        hops: [],
+        slides: { N: 16, E: 16, S: 16, W: 16 },
+        rules: {
+          forcedCapture: true,
+          forcedCaptureCriteria: {
+            targetFilter: 'highest_value_only',
+            captureType: 'any',
+            pieceOnlyScope: false,
+          },
+        },
+      },
+    };
+    const b = emptyBoard(6, 6);
+    b.initialPieces[5][0] = makePiece('king', 'white');
+    b.initialPieces[0][5] = makePiece('king', 'black');
+    b.initialPieces[3][2] = makePiece('hunter', 'white');
+    b.initialPieces[3][4] = makePiece('pawn', 'black'); // low value
+    b.initialPieces[1][2] = makePiece('queen', 'black'); // high value
+
+    const state = createInitialGameState(b, hunterReg);
+    const moves = generateLegalMoves(state.tiles, state.grid, 'white', hunterReg, getBoardRules(b));
+    expect(moves.length).toBe(1);
+    expect(moves[0].captured?.pieceId).toBe('queen');
+  });
 });

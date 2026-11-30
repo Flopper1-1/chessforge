@@ -137,6 +137,25 @@ export const DEFAULT_CASTLING_CRITERIA: CastlingCriteria = {
   allowThroughCheck: false,
 };
 
+export type ForcedCaptureTargetFilter = 'any_enemy' | 'highest_value_only' | 'custom_pieces';
+export type ForcedCaptureTypeFilter = 'any' | 'melee_only' | 'ranged_only';
+
+export interface ForcedCaptureCriteria {
+  /** Which enemy targets trigger the forced capture requirement. */
+  targetFilter: ForcedCaptureTargetFilter;
+  customTargetPieceIds?: string[];
+  /** Restrict forced captures to melee, ranged, or any capture. */
+  captureType: ForcedCaptureTypeFilter;
+  /** When true, only pieces with the Forced Capture ability are forced; otherwise the whole team is forced if any capture exists. */
+  pieceOnlyScope: boolean;
+}
+
+export const DEFAULT_FORCED_CAPTURE_CRITERIA: ForcedCaptureCriteria = {
+  targetFilter: 'any_enemy',
+  captureType: 'any',
+  pieceOnlyScope: false,
+};
+
 export interface PieceRules {
   royal?: boolean;
   iron?: boolean;
@@ -146,6 +165,8 @@ export interface PieceRules {
   enPassant?: boolean;
   enPassantCriteria?: Partial<EnPassantCriteria>;
   castlingCriteria?: Partial<CastlingCriteria>;
+  forcedCapture?: boolean;
+  forcedCaptureCriteria?: Partial<ForcedCaptureCriteria>;
   noMirrorMovement?: boolean;
   castleKing?: boolean;
   castleRook?: boolean;
@@ -232,6 +253,7 @@ export interface BoardRuleSettings {
   drawByFiftyMove: boolean;
   drawByInsufficientMaterial: boolean;
   mandatoryCapture: boolean;
+  forcedCaptureCriteria?: Partial<ForcedCaptureCriteria>;
   friendlyFire: boolean;
   winCondition: WinCondition;
   promotionMode: PromotionRuleMode;
@@ -249,6 +271,7 @@ export const DEFAULT_BOARD_RULES: BoardRuleSettings = {
   drawByFiftyMove: true,
   drawByInsufficientMaterial: true,
   mandatoryCapture: false,
+  forcedCaptureCriteria: { ...DEFAULT_FORCED_CAPTURE_CRITERIA },
   friendlyFire: false,
   winCondition: 'checkmate',
   promotionMode: 'player_choice',
@@ -369,7 +392,9 @@ export type CampaignChapterId =
   | 'Iron Citadel'
   | 'Portal Archipelago'
   | 'Grandmaster Spire'
-  | 'Astral Forge';
+  | 'Astral Forge'
+  | 'Chaos Caldera'
+  | 'Celestial Nexus';
 
 export interface AdventureNode {
   id: string;

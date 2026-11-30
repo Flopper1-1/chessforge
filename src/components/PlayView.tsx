@@ -459,7 +459,7 @@ export const PlayView: React.FC<PlayViewProps> = ({
     : null;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* Left Column: Match Setup, Multi-Player Roster & Controls */}
       <div className="lg:col-span-3 space-y-4 order-2 lg:order-1">
         {activeAdventureNode && (

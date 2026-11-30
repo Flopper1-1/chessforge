@@ -8,12 +8,16 @@ import {
   CustomPieceAppearance,
   DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
+  DEFAULT_FORCED_CAPTURE_CRITERIA,
   Direction8,
   EnPassantCriteria,
   EnPassantLandingMode,
   EnPassantReach,
   EnPassantTargetFilter,
   EnPassantTriggerMode,
+  ForcedCaptureCriteria,
+  ForcedCaptureTargetFilter,
+  ForcedCaptureTypeFilter,
   HopMode,
   HopOffset,
   PieceBaseStyle,
@@ -87,6 +91,7 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
   const [mirrorHops, setMirrorHops] = useState(true);
   const [showEpMenu, setShowEpMenu] = useState(false);
   const [showCastleMenu, setShowCastleMenu] = useState(false);
+  const [showForcedMenu, setShowForcedMenu] = useState(false);
   const [appearanceTab, setAppearanceTab] = useState<'preset' | 'layered' | 'pixel'>('preset');
 
   const epCriteria: EnPassantCriteria = {
@@ -98,6 +103,28 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
     ...DEFAULT_CASTLING_CRITERIA,
     ...(draft.rules.castlingCriteria ?? {}),
   };
+
+  const forcedCriteria: ForcedCaptureCriteria = {
+    ...DEFAULT_FORCED_CAPTURE_CRITERIA,
+    ...(draft.rules.forcedCaptureCriteria ?? {}),
+  };
+
+  function updateForcedCriteria(patch: Partial<ForcedCaptureCriteria>) {
+    setDraft({
+      ...draft,
+      rules: {
+        ...draft.rules,
+        forcedCapture: true,
+        forcedCaptureCriteria: { ...forcedCriteria, ...patch },
+      },
+    });
+  }
+
+  function toggleCustomForcedTarget(pieceId: string) {
+    const cur = forcedCriteria.customTargetPieceIds ?? [];
+    const next = cur.includes(pieceId) ? cur.filter((id) => id !== pieceId) : [...cur, pieceId];
+    updateForcedCriteria({ customTargetPieceIds: next });
+  }
 
   function updateEpCriteria(patch: Partial<EnPassantCriteria>) {
     setDraft({
@@ -892,7 +919,7 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+          <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
             {(
               [
                 ['royal', 'Royal (Checkable)', 'Must be defended from checkmate.'],
@@ -904,13 +931,14 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                 ['explosive', 'Explosive Blast', 'Captures destroy adjacent non-Royal pieces in 3×3.'],
                 ['phasing', 'Phasing Slider', 'Sliding rays pass through friendly pieces.'],
                 ['pawnDoubleStep', 'First Double-Step', 'May step 2 squares forward on first move.'],
-                ['enPassant', 'En Passant', 'Can perform En Passant captures (click Criteria to configure).'],
+                ['enPassant', 'En Passant', 'Can perform En Passant captures (click Customize for movement & criteria).'],
+                ['forcedCapture', 'Forced Captures', 'Must capture when a valid target is in range (click Customize for criteria).'],
                 ['noMirrorMovement', 'Do Not Mirror Movements', 'Keep exact painted directions for all teams without flipping.'],
                 ['canPromote', 'Can Promote', 'Promotes when reaching a Promotion tile (Pawns only by default).'],
               ] as const
             ).map(([key, label, hint]) => (
               <div key={key} className="space-y-1">
-                <label className="flex items-start gap-2 p-1.5 rounded-lg bg-[#19130e] border border-amber-500/15 hover:border-amber-500/35 cursor-pointer">
+                <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#19130e] border border-amber-500/15 hover:border-amber-500/35 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(draft.rules[key])}
@@ -922,6 +950,7 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                       });
                       if (key === 'enPassant' && checked) setShowEpMenu(true);
                       if (key === 'castleKing' && checked) setShowCastleMenu(true);
+                      if (key === 'forcedCapture' && checked) setShowForcedMenu(true);
                     }}
                     className="mt-0.5 accent-amber-500"
                   />
@@ -935,9 +964,9 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                             e.preventDefault();
                             setShowEpMenu((s) => !s);
                           }}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[10px] font-semibold text-purple-200 hover:bg-purple-500/35 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-purple-500/25 border border-purple-400/50 text-[11px] font-semibold text-purple-200 hover:bg-purple-500/35 cursor-pointer"
                         >
-                          <Sliders className="w-2.5 h-2.5" /> {showEpMenu ? 'Hide Menu' : 'Customize'}
+                          <Sliders className="w-3 h-3" /> {showEpMenu ? 'Hide Menu' : 'Customize'}
                         </button>
                       )}
                       {key === 'castleKing' && (
@@ -947,15 +976,96 @@ export const PieceForgeView: React.FC<PieceForgeViewProps> = ({
                             e.preventDefault();
                             setShowCastleMenu((s) => !s);
                           }}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/35 cursor-pointer"
                         >
-                          <Sliders className="w-2.5 h-2.5" /> {showCastleMenu ? 'Hide Menu' : 'Customize'}
+                          <Sliders className="w-3 h-3" /> {showCastleMenu ? 'Hide Menu' : 'Customize'}
+                        </button>
+                      )}
+                      {key === 'forcedCapture' && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setShowForcedMenu((s) => !s);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/25 border border-rose-400/50 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/35 cursor-pointer"
+                        >
+                          <Sliders className="w-3 h-3" /> {showForcedMenu ? 'Hide Menu' : 'Customize'}
                         </button>
                       )}
                     </div>
-                    <div className="text-[10px] text-stone-400">{hint}</div>
+                    <div className="text-[11px] text-stone-400 mt-0.5">{hint}</div>
                   </div>
                 </label>
+
+                {/* Forced Capture Criteria Menu */}
+                {key === 'forcedCapture' && showForcedMenu && (
+                  <div className="ml-3 p-3 rounded-xl bg-[#14100c] border border-rose-400/40 space-y-2.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+                      Forced Capture Criteria
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label htmlFor="pf-fc-target" className="text-[10px] uppercase text-stone-400">
+                          Target Filter
+                        </label>
+                        <select
+                          id="pf-fc-target"
+                          value={forcedCriteria.targetFilter}
+                          onChange={(e) =>
+                            updateForcedCriteria({ targetFilter: e.target.value as ForcedCaptureTargetFilter })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-rose-500/30 px-2 py-1.5 text-xs text-amber-50"
+                        >
+                          <option value="any_enemy">Any Enemy Piece</option>
+                          <option value="highest_value_only">Highest-Value Target Only</option>
+                          <option value="custom_pieces">Specific Pieces...</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="pf-fc-type" className="text-[10px] uppercase text-stone-400">
+                          Capture Type
+                        </label>
+                        <select
+                          id="pf-fc-type"
+                          value={forcedCriteria.captureType}
+                          onChange={(e) =>
+                            updateForcedCriteria({ captureType: e.target.value as ForcedCaptureTypeFilter })
+                          }
+                          className="w-full mt-0.5 rounded bg-[#1b1510] border border-rose-500/30 px-2 py-1.5 text-xs text-amber-50"
+                        >
+                          <option value="any">Any Capture</option>
+                          <option value="melee_only">Melee Captures Only</option>
+                          <option value="ranged_only">Ranged Captures Only</option>
+                        </select>
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-stone-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={forcedCriteria.pieceOnlyScope}
+                        onChange={(e) => updateForcedCriteria({ pieceOnlyScope: e.target.checked })}
+                        className="accent-rose-400"
+                      />
+                      Only force this piece (other allies may still move freely)
+                    </label>
+                    {forcedCriteria.targetFilter === 'custom_pieces' && (
+                      <div className="grid grid-cols-2 gap-1 max-h-28 overflow-y-auto">
+                        {pieces.map((p) => (
+                          <label key={p.id} className="flex items-center gap-1.5 text-[11px] text-stone-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={(forcedCriteria.customTargetPieceIds ?? []).includes(p.id)}
+                              onChange={() => toggleCustomForcedTarget(p.id)}
+                              className="accent-rose-400"
+                            />
+                            <span className="truncate">{p.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Castling Rules & Movement Menu */}
                 {key === 'castleKing' && showCastleMenu && (

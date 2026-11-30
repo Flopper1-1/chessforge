@@ -168,7 +168,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col">
       {/* Top Navigation */}
       <header className="sticky top-0 z-40 border-b border-amber-500/20 bg-[#18130e]/95 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-[1560px] mx-auto px-5 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-amber-700 flex items-center justify-center shadow-lg border border-amber-200/40">
               <Crown className="w-5 h-5 text-stone-950" />
@@ -226,7 +226,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+      <main className="flex-1 max-w-[1560px] w-full mx-auto px-5 sm:px-8 py-7">
         {tab === 'adventure' && (
           <AdventureView
             boards={allBoards}

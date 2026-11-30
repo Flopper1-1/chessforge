@@ -101,7 +101,7 @@ export const ChessBoardView: React.FC<ChessBoardViewProps> = ({
     }
   }
 
-  const maxBoardPx = compact ? 220 : Math.min(620, Math.max(420, cols * 64));
+  const maxBoardPx = compact ? 230 : Math.min(680, Math.max(460, cols * 68));
 
   return (
     <div

@@ -9,9 +9,11 @@ import {
   DEFAULT_BOARD_RULES,
   DEFAULT_CASTLING_CRITERIA,
   DEFAULT_EN_PASSANT_CRITERIA,
+  DEFAULT_FORCED_CAPTURE_CRITERIA,
   Direction8,
   DIRECTIONS_8,
   EnPassantCriteria,
+  ForcedCaptureCriteria,
   GameState,
   Move,
   PieceDefinition,
@@ -1050,6 +1052,98 @@ export function isColorInCheck(
   return false;
 }
 
+function roughPieceWeight(def?: PieceDefinition): number {
+  if (!def) return 1;
+  if (def.rules.royal) return 100;
+  const slideScore = Object.values(def.slides).reduce((acc, v) => acc + (v ?? 0), 0);
+  return 1 + def.hops.length * 0.6 + slideScore * 0.35 + (def.rules.iron ? 3 : 0) + (def.rules.rangedAttack ? 2 : 0);
+}
+
+function filterForcedCaptures(
+  moves: Move[],
+  grid: (PlacedPiece | null)[][],
+  registry: PieceRegistry,
+  rules: BoardRuleSettings
+): Move[] {
+  const boardForced = rules.mandatoryCapture || rules.winCondition === 'antichess';
+  const boardCriteria: ForcedCaptureCriteria = {
+    ...DEFAULT_FORCED_CAPTURE_CRITERIA,
+    ...(rules.forcedCaptureCriteria ?? {}),
+  };
+
+  const matchesCaptureCriteria = (m: Move, criteria: ForcedCaptureCriteria): boolean => {
+    if (!m.captured) return false;
+    if (criteria.captureType === 'melee_only' && m.isRangedCapture) return false;
+    if (criteria.captureType === 'ranged_only' && !m.isRangedCapture) return false;
+    if (criteria.targetFilter === 'custom_pieces') {
+      const allowed = criteria.customTargetPieceIds ?? [];
+      if (allowed.length > 0 && !allowed.includes(m.captured.pieceId)) return false;
+    }
+    return true;
+  };
+
+  // 1. Board-wide Forced Captures (or Antichess)
+  if (boardForced) {
+    const matching = moves.filter((m) => matchesCaptureCriteria(m, boardCriteria));
+    if (matching.length > 0) {
+      if (boardCriteria.targetFilter === 'highest_value_only') {
+        let maxW = -1;
+        for (const m of matching) {
+          const w = roughPieceWeight(registry[m.captured!.pieceId]);
+          if (w > maxW) maxW = w;
+        }
+        return matching.filter((m) => roughPieceWeight(registry[m.captured!.pieceId]) >= maxW - 0.001);
+      }
+      return matching;
+    }
+    return moves;
+  }
+
+  // 2. Per-piece Forced Capture ability (pieces with rules.forcedCapture === true)
+  const forcedPieceCaptures: Move[] = [];
+  const forcedPieceCoords = new Set<string>();
+  let wholeTeamForced = false;
+
+  for (const m of moves) {
+    const mover = grid[m.from.r]?.[m.from.c];
+    const def = mover ? registry[mover.pieceId] : undefined;
+    if (!def?.rules.forcedCapture) continue;
+    const pCriteria: ForcedCaptureCriteria = {
+      ...DEFAULT_FORCED_CAPTURE_CRITERIA,
+      ...(def.rules.forcedCaptureCriteria ?? {}),
+    };
+    if (matchesCaptureCriteria(m, pCriteria)) {
+      forcedPieceCaptures.push(m);
+      forcedPieceCoords.add(`${m.from.r},${m.from.c}`);
+      if (!pCriteria.pieceOnlyScope) wholeTeamForced = true;
+    }
+  }
+
+  if (forcedPieceCaptures.length === 0) return moves;
+
+  if (wholeTeamForced) {
+    // Check if highest_value_only applies
+    const firstMover = grid[forcedPieceCaptures[0].from.r]?.[forcedPieceCaptures[0].from.c];
+    const firstDef = firstMover ? registry[firstMover.pieceId] : undefined;
+    if (firstDef?.rules.forcedCaptureCriteria?.targetFilter === 'highest_value_only') {
+      let maxW = -1;
+      for (const m of forcedPieceCaptures) {
+        const w = roughPieceWeight(registry[m.captured!.pieceId]);
+        if (w > maxW) maxW = w;
+      }
+      return forcedPieceCaptures.filter((m) => roughPieceWeight(registry[m.captured!.pieceId]) >= maxW - 0.001);
+    }
+    return forcedPieceCaptures;
+  }
+
+  // Piece-only scope: pieces with a forced capture can only make their forced captures; other pieces move normally
+  return moves.filter((m) => {
+    const key = `${m.from.r},${m.from.c}`;
+    if (!forcedPieceCoords.has(key)) return true;
+    return forcedPieceCaptures.includes(m);
+  });
+}
+
 export function generateLegalMoves(
   tiles: TileConfig[][],
   grid: (PlacedPiece | null)[][],
@@ -1093,13 +1187,7 @@ export function generateLegalMoves(
     }
   }
 
-  // Mandatory Capture rule (also automatically enforced in Antichess / Losing Chess)
-  if (rules.mandatoryCapture || rules.winCondition === 'antichess') {
-    const captures = legal.filter((m) => Boolean(m.captured));
-    if (captures.length > 0) return captures;
-  }
-
-  return legal;
+  return filterForcedCaptures(legal, grid, registry, rules);
 }
 
 function clearPlayerPieces(grid: (PlacedPiece | null)[][], color: Color): (PlacedPiece | null)[][] {
